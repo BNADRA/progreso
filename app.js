@@ -1,0 +1,343 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d = 1) => v == null || !isFinite(v) ? '–' : v.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+let S = { perfil: { altura: 170, edad: 30, sexo: 'H', metodo: 'xiaomi', factor: .8641, descanso: 90 },
+  workouts: [], routines: [], scale: [], perim: [], custom: [], videos: {}, deleted: {}, active: null, sync: { url: '', last: 0, wifi: true } };
+let CAT = [], tab = 'inicio', periodo = 'D', metrica = 'peso', metEntreno = 'vol', filtro = { q: '', m: '' };
+
+/* ---------- almacenamiento en el propio teléfono ---------- */
+const db = new Promise((ok, ko) => { const r = indexedDB.open('progreso', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+const leer = async () => { const d = await db; return new Promise(ok => { const r = d.transaction('kv').objectStore('kv').get('s'); r.onsuccess = () => ok(r.result); }); };
+async function guardar() { const d = await db; d.transaction('kv', 'readwrite').objectStore('kv').put(S, 's'); }
+
+/* ---------- fusión de datos (importaciones, copias y sincronización) ---------- */
+function fusionar(col, items) {
+  const m = new Map(S[col].map(x => [x.id, x])); let n = 0;
+  for (const x of items || []) {
+    if (S.deleted[x.id] >= (x.upd || 0)) continue;
+    const a = m.get(x.id);
+    if (!a) n++;
+    if (!a || (x.upd || 0) >= (a.upd || 0)) m.set(x.id, x);
+  }
+  S[col] = [...m.values()].filter(x => !(S.deleted[x.id] >= (x.upd || 0)));
+  return n;
+}
+function borrar(col, id) { S.deleted[id] = Date.now(); S[col] = S[col].filter(x => x.id !== id); guardar(); }
+const ordenados = () => [...S.workouts].sort((a, b) => b.start - a.start);
+
+function rutinasDesdeHistorial() {
+  const vistas = new Set(S.routines.map(r => r.name));
+  for (const w of ordenados()) {
+    if (vistas.has(w.title) || S.deleted['rh-' + w.title]) continue;
+    vistas.add(w.title);
+    S.routines.push({ id: 'rh-' + w.title, name: w.title, upd: w.start, exercises: w.exercises.map(e => ({ name: e.name, sets: e.sets.map(s => ({ type: s.type, kg: s.kg, reps: s.reps })) })) });
+  }
+}
+
+/* ---------- ejercicios ---------- */
+function catalogo() {
+  const propios = new Map();
+  for (const e of CAT) propios.set(e.name, e);
+  for (const e of S.custom) propios.set(e.name, e);
+  for (const w of S.workouts) for (const e of w.exercises) if (!propios.has(e.name)) propios.set(e.name, { name: e.name, muscle: 'otros', img: [] });
+  return propios;
+}
+const usos = () => { const u = {}; for (const w of S.workouts) for (const e of w.exercises) u[e.name] = (u[e.name] || 0) + 1; return u; };
+function listaEjercicios(q, m) {
+  const u = usos(), t = q.toLowerCase().split(' ').filter(Boolean);
+  return [...catalogo().values()].filter(e => (!m || e.muscle === m) && t.every(x => (e.name + ' ' + e.muscle).toLowerCase().includes(x)))
+    .sort((a, b) => (u[b.name] || 0) - (u[a.name] || 0) || a.name.localeCompare(b.name));
+}
+const filaEj = (e, extra = '') => `<div class="item" data-ej="${esc(e.name)}">${e.img?.[0] ? `<img loading="lazy" src="${esc(e.img[0])}" alt="">` : ''}<div><b>${esc(e.name)}</b><div class="mut">${esc(e.muscle)}${extra}</div></div></div>`;
+function selectorMusculo(id, v) {
+  const ms = [...new Set([...catalogo().values()].map(e => e.muscle))].sort();
+  return `<select id="${id}"><option value="">Todos los músculos</option>${ms.map(m => `<option ${m === v ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
+}
+function elegirEjercicio(cb) {
+  const d = $('#dlg');
+  d.innerHTML = `<div class="row"><input id="bq" class="grow" placeholder="Buscar ejercicio">${selectorMusculo('bm', '')}<button id="bx">Cerrar</button></div><div id="bl"></div><button id="bn" class="wide">Crear ejercicio nuevo</button>`;
+  const pinta = () => $('#bl').innerHTML = listaEjercicios($('#bq').value, $('#bm').value).slice(0, 60).map(e => filaEj(e)).join('');
+  pinta(); $('#bq').oninput = pinta; $('#bm').onchange = pinta; $('#bx').onclick = () => d.close();
+  $('#bl').onclick = ev => { const x = ev.target.closest('[data-ej]'); if (x) { d.close(); cb(x.dataset.ej); } };
+  $('#bn').onclick = () => { const n = prompt('Nombre del ejercicio')?.trim(); if (!n) return; S.custom.push({ id: uid('c'), name: n, muscle: 'otros', img: [], upd: Date.now() }); guardar(); d.close(); cb(n); };
+  d.showModal();
+}
+function anterior(name) {
+  for (const w of ordenados()) { const s = w.exercises.filter(e => e.name === name).flatMap(e => e.sets); if (s.length) return s; }
+  return [];
+}
+function detalleEjercicio(name) {
+  const e = catalogo().get(name) || { name, img: [], muscle: 'otros' };
+  const ses = ordenados().reverse().map(w => ({ t: w.start, s: w.exercises.filter(x => x.name === name).flatMap(x => x.sets).filter(s => s.type !== 'warmup') })).filter(x => x.s.length);
+  const serie = f => ses.map(x => ({ t: x.t, v: f(x.s) }));
+  const lastre = ses.some(x => x.s.some(s => s.kg > 0));
+  const d = $('#dlg'), url = S.videos[name];
+  const vid = url && /^https?:\/\//i.test(url) ? url : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' exercise technique');
+  d.innerHTML = `<div class="row"><h2 class="grow">${esc(name)}</h2><button id="bx">Cerrar</button></div>
+  ${e.img?.length ? `<div class="anim">${e.img.map(i => `<img src="${esc(i)}" alt="">`).join('')}</div>` : ''}
+  <div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(vid)}">Ver vídeo</a><button id="bv">Elegir mi vídeo</button></div>
+  <p class="mut">${esc(e.muscle)} · ${ses.length} sesiones. El vídeo necesita conexión.</p>
+  ${e.steps?.length ? `<details><summary>Instrucciones (en inglés)</summary><ol>${e.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
+  <div id="g1"></div><div id="g2"></div>`;
+  $('#bx').onclick = () => d.close();
+  $('#bv').onclick = () => { const u = prompt('Pega el enlace del vídeo (vacío para quitarlo)', url || ''); if (u === null) return; if (u.trim()) S.videos[name] = u.trim(); else delete S.videos[name]; guardar(); detalleEjercicio(name); };
+  if (!d.open) d.showModal();
+  if (ses.length) {
+    grafica($('#g1'), lastre ? 'Carga máxima (kg)' : 'Repeticiones máximas', serie(s => Math.max(...s.map(x => lastre ? x.kg : x.reps))));
+    grafica($('#g2'), lastre ? '1RM estimado, Epley (kg)' : 'Repeticiones totales', serie(s => lastre ? Math.max(...s.map(x => x.kg * (1 + x.reps / 30))) : s.reduce((a, x) => a + x.reps, 0)));
+  }
+}
+
+/* ---------- gráficas ---------- */
+function clave(t, p) {
+  const d = new Date(t); d.setHours(12, 0, 0, 0);
+  if (p === 'S') d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  if (p === 'M') d.setDate(1);
+  if (p === 'A') d.setMonth(0, 1);
+  return d.getTime();
+}
+const etiqueta = (t, p) => p === 'A' ? String(new Date(t).getFullYear()) : p === 'M' ? new Date(t).toLocaleDateString('es-ES', { month: 'short', year: '2-digit' }) : (p === 'S' ? 'sem. ' : '') + new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+function agrupar(puntos, p, suma) {
+  const m = new Map();
+  for (const x of puntos) { if (x.v == null || !isFinite(x.v)) continue; const k = clave(x.t, p); if (!m.has(k)) m.set(k, []); m.get(k).push(x.v); }
+  return [...m].sort((a, b) => a[0] - b[0]).map(([t, v]) => ({ t, v: v.reduce((a, b) => a + b, 0) / (suma ? 1 : v.length) }));
+}
+function grafica(el, titulo, datos, p = 'D', barras = false, dec = 1) {
+  if (!datos.length) { el.innerHTML = `<div class="card"><h2>${titulo}</h2><p class="mut">Aún no hay datos.</p></div>`; return; }
+  const W = 360, H = 180, L = 46, R = 10, T = 10, B = 22;
+  let min = Math.min(...datos.map(d => d.v)), max = Math.max(...datos.map(d => d.v));
+  if (barras) min = 0; else { const pad = (max - min) * .15 || Math.max(1, max * .02); min -= pad; max += pad; }
+  if (max === min) max = min + 1;
+  const n = datos.length, paso = (W - L - R) / n;
+  const t0 = datos[0].t, t1 = datos[n - 1].t;
+  const x = i => barras ? L + paso * (i + .5) : n === 1 ? (L + W - R) / 2 : L + 6 + (datos[i].t - t0) / (t1 - t0) * (W - L - R - 12);
+  const y = v => T + (max - v) / (max - min) * (H - T - B);
+  const dy = max - min < 4 ? 1 : 0;
+  let s = [0, .5, 1].map(f => { const v = min + (max - min) * f; return `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end">${fmt(v, max > 100 ? 0 : dy)}</text>`; }).join('');
+  if (barras) { const bw = Math.min(24, Math.max(1, paso - 2)); s += datos.map((d, i) => { const h = H - B - y(d.v), r = Math.min(4, bw / 2, h); return `<path fill="var(--acc)" d="M${x(i) - bw / 2} ${H - B}v${-(h - r)}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`; }).join(''); }
+  else s += `<polyline fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round" points="${datos.map((d, i) => x(i) + ',' + y(d.v)).join(' ')}"/>` + (n < 40 ? datos.map((d, i) => `<circle cx="${x(i)}" cy="${y(d.v)}" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/>`).join('') : '');
+  s += `<text x="${L}" y="${H - 5}">${etiqueta(t0, p)}</text>` + (n > 1 ? `<text x="${W - R}" y="${H - 5}" text-anchor="end">${etiqueta(t1, p)}</text>` : '');
+  s += `<line class="cur" y1="${T}" y2="${H - B}" stroke="var(--mut)" visibility="hidden"/>`;
+  const txt = d => `${etiqueta(d.t, p)}: ${fmt(d.v, dec)}`;
+  el.innerHTML = `<div class="card"><h2>${titulo}</h2><div class="lectura">Último · ${txt(datos[n - 1])}</div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo}">${s}</svg>
+  <details><summary class="mut">Ver tabla</summary><table class="datos">${[...datos].reverse().slice(0, 100).map(d => `<tr><td>${etiqueta(d.t, p)}</td><td>${fmt(d.v, dec)}</td></tr>`).join('')}</table></details></div>`;
+  const svg = el.querySelector('svg'), cur = el.querySelector('.cur'), out = el.querySelector('.lectura');
+  const mover = ev => { const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W; let b = 0; datos.forEach((_, i) => { if (Math.abs(x(i) - px) < Math.abs(x(b) - px)) b = i; }); cur.setAttribute('x1', x(b)); cur.setAttribute('x2', x(b)); cur.setAttribute('visibility', 'visible'); out.textContent = txt(datos[b]); };
+  svg.onpointermove = mover; svg.onpointerdown = mover;
+}
+
+/* ---------- entreno en curso ---------- */
+function empezar(rutina) {
+  if (S.active && !confirm('Ya hay un entreno en curso. ¿Descartarlo?')) return;
+  S.active = { id: uid('w'), title: rutina?.name || 'Entreno', start: Date.now(), notes: '', exercises: (rutina?.exercises || []).map(e => ({ name: e.name, notes: '', sets: e.sets.map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) })) };
+  guardar(); ir('entrenar');
+}
+function terminar() {
+  const a = S.active;
+  const ex = a.exercises.map(e => ({ ...e, sets: e.sets.filter(s => s.done) })).filter(e => e.sets.length);
+  if (!ex.length) return alert('Marca al menos una serie como hecha.');
+  S.workouts.push({ ...a, exercises: ex, end: Date.now(), upd: Date.now() });
+  S.active = null; pararDescanso(); guardar(); render(); sincronizar(true);
+}
+let reloj;
+function descansar() {
+  clearInterval(reloj); let fin = Date.now() + S.perfil.descanso * 1000; const el = $('#descanso');
+  if (!S.perfil.descanso) return;
+  el.hidden = false;
+  el.innerHTML = '<b></b><span class="row"><button id="mas">+15 s</button><button id="salta">Saltar</button></span>';
+  const tic = () => { const s = Math.ceil((fin - Date.now()) / 1000); if (s <= 0) { pararDescanso(); navigator.vibrate?.([300, 100, 300]); return; } el.querySelector('b').textContent = `Descanso ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  el.querySelector('#mas').onclick = () => { fin += 15000; tic(); }; el.querySelector('#salta').onclick = pararDescanso;
+  tic(); reloj = setInterval(tic, 500);
+}
+function pararDescanso() { clearInterval(reloj); $('#descanso').hidden = true; }
+
+function vistaActiva(v) {
+  const a = S.active;
+  v.innerHTML = `<div class="card"><input id="at" class="wide" value="${esc(a.title)}" aria-label="Nombre del entreno"><p class="mut">Empezado a las ${new Date(a.start).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</p></div>` +
+    a.exercises.map((e, i) => { const prev = anterior(e.name); return `<div class="card" data-i="${i}"><div class="row"><h2 class="grow" data-ej="${esc(e.name)}">${esc(e.name)}</h2><button data-a="quitar" aria-label="Quitar ejercicio">✕</button></div>
+    <table class="sets"><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th>Hecha</th></tr>${e.sets.map((s, j) => `<tr data-j="${j}" class="${s.done ? 'done' : ''}"><td><button data-a="tipo" title="Tocar para marcar calentamiento">${s.type === 'warmup' ? 'C' : j + 1}</button></td><td class="mut">${prev[j] ? fmt(prev[j].kg, prev[j].kg % 1 ? 1 : 0) + ' × ' + prev[j].reps : '–'}</td><td><input inputmode="decimal" data-f="kg" value="${s.kg ?? ''}"></td><td><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}"></td><td><button data-a="ok" aria-label="Serie hecha">✓</button></td></tr>`).join('')}</table>
+    <div class="row"><button data-a="mas">+ Serie</button><button data-a="menos">− Serie</button></div></div>`; }).join('') +
+    `<button class="wide" id="add">Añadir ejercicio</button><button class="wide pri" id="fin">Terminar entreno</button><button class="wide" id="no">Descartar</button>`;
+  $('#at').oninput = ev => { a.title = ev.target.value; guardar(); };
+  $('#add').onclick = () => elegirEjercicio(n => { const p = anterior(n); a.exercises.push({ name: n, notes: '', sets: (p.length ? p : [{ kg: 0, reps: 10 }]).map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) }); guardar(); render(); });
+  $('#fin').onclick = terminar;
+  $('#no').onclick = () => { if (confirm('¿Descartar este entreno?')) { S.active = null; pararDescanso(); guardar(); render(); } };
+  v.querySelectorAll('.card[data-i]').forEach(c => {
+    const e = a.exercises[c.dataset.i];
+    c.oninput = ev => { const tr = ev.target.closest('tr'); e.sets[tr.dataset.j][ev.target.dataset.f] = num(ev.target.value); guardar(); };
+    c.onclick = ev => {
+      const b = ev.target.closest('[data-a]'); if (!b) { const h = ev.target.closest('h2'); if (h) detalleEjercicio(e.name); return; }
+      const s = e.sets[b.closest('tr')?.dataset.j];
+      if (b.dataset.a === 'ok') { s.done = !s.done; if (s.done) descansar(); }
+      if (b.dataset.a === 'tipo') s.type = s.type === 'warmup' ? 'normal' : 'warmup';
+      if (b.dataset.a === 'mas') { const u = e.sets.at(-1); e.sets.push({ type: 'normal', kg: u?.kg || 0, reps: u?.reps || 10, done: false }); }
+      if (b.dataset.a === 'menos') e.sets.pop();
+      if (b.dataset.a === 'quitar') { if (!confirm('¿Quitar ' + e.name + '?')) return; a.exercises.splice(c.dataset.i, 1); }
+      guardar(); const y = scrollY; render(); scrollTo(0, y);
+    };
+  });
+}
+
+function editarRutina(r) {
+  const d = $('#dlg'), c = structuredClone(r || { id: uid('r'), name: 'Nueva rutina', exercises: [] });
+  const pinta = () => {
+    d.innerHTML = `<div class="row"><input id="rn" class="grow" value="${esc(c.name)}" aria-label="Nombre"><button id="bx">Cerrar</button></div>
+    ${c.exercises.map((e, i) => `<div class="item" data-i="${i}"><div><b>${esc(e.name)}</b><div class="row mut">Series <input style="width:64px" inputmode="numeric" data-f="n" value="${e.sets.length}"> Reps <input style="width:64px" inputmode="numeric" data-f="reps" value="${e.sets[0]?.reps ?? 10}"> kg <input style="width:72px" inputmode="decimal" data-f="kg" value="${e.sets[0]?.kg ?? 0}"></div></div><button data-a="up" aria-label="Subir">↑</button><button data-a="rm" aria-label="Quitar">✕</button></div>`).join('')}
+    <button class="wide" id="ra">Añadir ejercicio</button><button class="wide pri" id="rg">Guardar</button>${r ? '<button class="wide" id="rb">Borrar rutina</button>' : ''}`;
+    $('#bx').onclick = () => d.close(); $('#rn').oninput = ev => c.name = ev.target.value;
+    d.querySelectorAll('.item').forEach(it => {
+      const e = c.exercises[it.dataset.i];
+      it.onchange = ev => { const f = ev.target.dataset.f, val = num(ev.target.value); if (f === 'n') { const base = e.sets[0] || { kg: 0, reps: 10 }; e.sets = Array.from({ length: Math.min(20, Math.max(1, val)) }, (_, k) => e.sets[k] || { ...base }); } else e.sets.forEach(s => s[f] = val); };
+      it.onclick = ev => { const a = ev.target.dataset.a, i = +it.dataset.i; if (a === 'rm') { c.exercises.splice(i, 1); pinta(); } if (a === 'up' && i) { [c.exercises[i - 1], c.exercises[i]] = [c.exercises[i], c.exercises[i - 1]]; pinta(); } };
+    });
+    $('#ra').onclick = () => { d.close(); elegirEjercicio(n => { c.exercises.push({ name: n, sets: [1, 2, 3, 4].map(() => ({ type: 'normal', kg: anterior(n)[0]?.kg || 0, reps: anterior(n)[0]?.reps || 10 })) }); pinta(); d.showModal(); }); };
+    $('#rg').onclick = () => { c.upd = Date.now(); delete S.deleted[c.id]; fusionar('routines', [c]); guardar(); d.close(); render(); };
+    if (r) $('#rb').onclick = () => { if (confirm('¿Borrar la rutina?')) { borrar('routines', r.id); d.close(); render(); } };
+  };
+  pinta(); d.showModal();
+}
+
+/* ---------- vistas ---------- */
+const METRICAS = { peso: 'Peso (kg)', grasa: 'Grasa corporal (%)', musculo: 'Masa muscular (kg)', agua: 'Agua corporal (%)', hueso: 'Masa ósea (kg)', visceral: 'Grasa visceral (nivel)', bmr: 'Metabolismo basal (kcal)', imc: 'IMC', marina: 'Grasa por perímetros (%)', cintura: 'Cintura (cm)' };
+const chips = (obj, sel, attr) => `<div class="chips">${Object.entries(obj).map(([k, n]) => `<button class="${k === sel ? 'on' : ''}" data-${attr}="${k}">${n}</button>`).join('')}</div>`;
+const PERIODOS = { D: 'Diario', S: 'Semanal', M: 'Mensual', A: 'Anual' };
+const volumen = w => w.exercises.flatMap(e => e.sets).filter(s => s.type !== 'warmup').reduce((a, s) => a + s.kg * s.reps, 0);
+const nSeries = w => w.exercises.reduce((a, e) => a + e.sets.filter(s => s.type !== 'warmup').length, 0);
+const ultimoPesaje = () => [...S.scale].sort((a, b) => b.t - a.t);
+
+const VISTAS = {
+  inicio(v) {
+    const p = ultimoPesaje(), u = p[0] && compose(p[0], S.perfil), semana = clave(Date.now(), 'S'), ws = ordenados();
+    const hace7 = p.filter(x => x.t > (p[0]?.t || 0) - 7 * 864e5).map(x => compose(x, S.perfil));
+    const media = k => { const a = hace7.map(x => x[k]).filter(x => x != null); return a.reduce((s, x) => s + x, 0) / a.length; };
+    const card = (t, val, sub) => `<div class="card"><div class="mut">${t}</div><div class="big">${val}</div><div class="mut">${sub}</div></div>`;
+    v.innerHTML = (!S.scale.length && !S.workouts.length ? '<div class="card"><h2>Empieza cargando tus datos</h2><p>En Ajustes, usa «Restaurar o añadir copia» y elige <b>mis-datos.json</b>.</p></div>' : '') +
+      (S.active ? '<button class="pri wide" data-ir="entrenar">Continuar entreno en curso</button>' : '') +
+      `<div class="grid">${card('Peso', u ? fmt(u.peso) + ' kg' : '–', p[0] ? 'media 7 días ' + fmt(media('peso')) : '')}${card('Grasa corporal', u ? fmt(u.grasa) + ' %' : '–', p[0] ? 'media 7 días ' + fmt(media('grasa')) : '')}${card('Masa muscular', u ? fmt(u.musculo) + ' kg' : '–', p[0] ? fecha(p[0].t) : '')}${card('Entrenos esta semana', ws.filter(w => w.start >= semana).length, ws.length + ' en total')}</div>
+      <div class="card"><h2>Últimos entrenos</h2>${ws.slice(0, 5).map(itemEntreno).join('') || '<p class="mut">Ninguno todavía.</p>'}</div>`;
+  },
+  entrenar(v) {
+    if (S.active) return vistaActiva(v);
+    v.innerHTML = `<button class="pri wide" id="vacio">Empezar entreno vacío</button>
+    <div class="card" style="margin-top:12px"><h2>Rutinas</h2>${[...S.routines].sort((a, b) => a.name.localeCompare(b.name)).map(r => `<div class="item" data-r="${esc(r.id)}"><div><b>${esc(r.name)}</b><div class="mut">${r.exercises.map(e => esc(e.name)).join(', ')}</div></div><button data-a="ed">Editar</button><button class="pri" data-a="go">Empezar</button></div>`).join('')}<button class="wide" id="nr">Nueva rutina</button></div>
+    ${chips(PERIODOS, periodo, 'p')}${chips({ vol: 'Volumen', series: 'Series', ses: 'Entrenos' }, metEntreno, 'e')}<div id="ge"></div>
+    <div class="card"><h2>Historial</h2>${ordenados().slice(0, 40).map(itemEntreno).join('')}</div>`;
+    const f = { vol: volumen, series: nSeries, ses: () => 1 }[metEntreno];
+    grafica($('#ge'), { vol: 'Volumen total (kg)', series: 'Series efectivas', ses: 'Entrenos' }[metEntreno], agrupar(S.workouts.map(w => ({ t: w.start, v: f(w) })), periodo, true), periodo, true, 0);
+    $('#vacio').onclick = () => empezar(); $('#nr').onclick = () => editarRutina();
+    v.querySelectorAll('[data-r]').forEach(el => el.onclick = ev => { const r = S.routines.find(x => x.id === el.dataset.r); if (ev.target.dataset.a === 'go') empezar(r); else editarRutina(r); });
+  },
+  ejercicios(v) {
+    v.innerHTML = `<div class="row"><input id="q" class="grow" placeholder="Buscar ejercicio" value="${esc(filtro.q)}">${selectorMusculo('m', filtro.m)}</div><div class="card" style="margin-top:10px" id="le"></div>`;
+    const u = usos(), pinta = () => $('#le').innerHTML = listaEjercicios(filtro.q, filtro.m).slice(0, 80).map(e => filaEj(e, u[e.name] ? ` · ${u[e.name]} sesiones` : '')).join('') || '<p class="mut">Sin resultados.</p>';
+    pinta(); $('#q').oninput = ev => { filtro.q = ev.target.value; pinta(); }; $('#m').onchange = ev => { filtro.m = ev.target.value; pinta(); };
+    $('#le').onclick = ev => { const x = ev.target.closest('[data-ej]'); if (x) detalleEjercicio(x.dataset.ej); };
+  },
+  cuerpo(v) {
+    const per = [...S.perim].sort((a, b) => a.t - b.t);
+    const puntos = metrica === 'marina' ? per.map(x => ({ t: x.t, v: marina(S.perfil, x) })) : metrica === 'cintura' ? per.map(x => ({ t: x.t, v: x.cintura || null })) : S.scale.map(m => ({ t: m.t, v: compose(m, S.perfil)[metrica] }));
+    const ult = per.at(-1) || {};
+    v.innerHTML = chips(PERIODOS, periodo, 'p') + chips(METRICAS, metrica, 'm') + `<div id="gc"></div>
+    <div class="card"><h2>Perímetros</h2><p class="mut">${per.length ? 'Última medición: ' + fecha(ult.t) + (Date.now() - ult.t > 7 * 864e5 ? ' · toca medir' : '') : 'Sin mediciones.'}</p>
+    <div class="row">${['cuello', 'cintura', 'cadera'].map(k => `<label class="grow">${k} (cm)<br><input style="width:100%" inputmode="decimal" id="p-${k}" value="${ult[k] || ''}"></label>`).join('')}</div><button class="wide" id="gp">Guardar medidas de hoy</button></div>`;
+    grafica($('#gc'), METRICAS[metrica], agrupar(puntos, periodo), periodo, false, metrica === 'bmr' || metrica === 'visceral' ? 0 : 1);
+    $('#gp').onclick = () => { const t = clave(Date.now(), 'D'); fusionar('perim', [{ id: 'p' + t, t, cuello: num($('#p-cuello').value), cintura: num($('#p-cintura').value), cadera: num($('#p-cadera').value), upd: Date.now() }]); guardar(); render(); };
+  },
+  ajustes(v) {
+    const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
+    <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label><label class="grow">Descanso (s)<br><input data-k="descanso" inputmode="numeric" value="${p.descanso}" style="width:100%"></label></div></div>
+    <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
+    <label class="btn wide">CSV de Hevy<input type="file" accept=".csv,text/csv" data-imp="hevy" hidden></label>
+    <label class="btn wide">CSV de openScale<input type="file" accept=".csv,text/csv" data-imp="scale" hidden></label></div>
+    <div class="card"><h2>Sincronización con Google</h2><p class="mut">Pega la dirección de tu script (termina en ?k=tu-clave).</p><input id="url" style="width:100%" value="${esc(S.sync.url)}" placeholder="https://script.google.com/macros/s/…/exec?k=…"><label class="row" style="margin-top:8px"><input type="checkbox" id="wf" ${S.sync.wifi !== false ? 'checked' : ''}> Sincronización automática solo con wifi</label><button class="wide pri" id="sy">Sincronizar ahora</button><p class="mut">${S.sync.last ? 'Última: ' + new Date(S.sync.last).toLocaleString('es-ES') : 'Nunca sincronizado.'}</p></div>
+    <div class="card"><h2>Copia de seguridad</h2><button class="wide" id="ex">Descargar copia</button><label class="btn wide">Restaurar o añadir copia<input type="file" accept=".json" data-imp="json" hidden></label></div>`;
+    v.querySelectorAll('[data-k]').forEach(i => i.onchange = () => { const k = i.dataset.k; S.perfil[k] = k === 'sexo' || k === 'metodo' ? i.value : num(i.value) || S.perfil[k]; if (k === 'descanso') S.perfil[k] = num(i.value); guardar(); });
+    v.querySelectorAll('[data-imp]').forEach(i => i.onchange = () => importar(i.dataset.imp, i.files[0]));
+    $('#url').onchange = ev => { S.sync.url = ev.target.value.trim(); guardar(); };
+    $('#wf').onchange = ev => { S.sync.wifi = ev.target.checked; guardar(); };
+    $('#sy').onclick = () => sincronizar(false);
+    $('#ex').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...S, sync: { url: '', last: 0 }, active: null })], { type: 'application/json' })); a.download = 'copia-progreso-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); };
+  }
+};
+const itemEntreno = w => `<div class="item" data-w="${esc(w.id)}"><div><b>${esc(w.title)}</b><div class="mut">${fecha(w.start)} · ${nSeries(w)} series · ${fmt(volumen(w), 0)} kg</div></div></div>`;
+function detalleEntreno(id) {
+  const w = S.workouts.find(x => x.id === id), d = $('#dlg'); if (!w) return;
+  d.innerHTML = `<div class="row"><h2 class="grow">${esc(w.title)}</h2><button id="bx">Cerrar</button></div><p class="mut">${fecha(w.start)} · ${Math.round((w.end - w.start) / 60000)} min</p>${w.exercises.map(e => `<p><b>${esc(e.name)}</b><br><span class="mut">${e.sets.map(s => `${s.kg ? fmt(s.kg, s.kg % 1 ? 1 : 0) + ' kg × ' : ''}${s.reps || (s.sec ? s.sec + ' s' : 0)}`).join(' · ')}</span></p>`).join('')}<button class="wide pri" id="rep">Repetir este entreno</button><button class="wide" id="del">Borrar</button>`;
+  $('#bx').onclick = () => d.close();
+  $('#rep').onclick = () => { d.close(); empezar({ name: w.title, exercises: w.exercises }); };
+  $('#del').onclick = () => { if (confirm('¿Borrar este entreno?')) { borrar('workouts', id); d.close(); render(); } };
+  d.showModal();
+}
+
+async function importar(tipo, file) {
+  if (!file) return;
+  try {
+    const txt = await file.text(); let msg;
+    if (tipo === 'json') {
+      const j = JSON.parse(txt);
+      Object.assign(S.deleted, j.deleted || {});
+      const n = ['workouts', 'routines', 'scale', 'perim', 'custom'].map(c => fusionar(c, j[c]));
+      Object.assign(S.videos, j.videos || {}); if (j.perfil) Object.assign(S.perfil, j.perfil);
+      msg = `Añadidos: ${n[0]} entrenos, ${n[2]} pesajes.`;
+    } else {
+      const rows = parseCSV(txt);
+      const items = tipo === 'hevy' ? hevyWorkouts(rows) : scaleRows(rows);
+      if (!items.length) throw new Error('El archivo no tiene datos reconocibles.');
+      msg = `Leídos ${items.length}, nuevos ${fusionar(tipo === 'hevy' ? 'workouts' : 'scale', items)}.`;
+    }
+    rutinasDesdeHistorial(); await guardar(); render(); alert(msg);
+  } catch (e) { alert('No se pudo importar: ' + e.message); }
+}
+
+/* ---------- sincronización (solo cuando hay conexión) ---------- */
+let sincronizando = false;
+async function sincronizar(callada) {
+  const red = navigator.connection?.type;
+  if (callada && S.sync.wifi !== false && red && red !== 'wifi') return;
+  if (!S.sync.url || !navigator.onLine || sincronizando) { if (!callada) alert(!S.sync.url ? 'Falta la dirección del script.' : 'No hay conexión.'); return; }
+  sincronizando = true; $('#estado').textContent = 'Sincronizando…';
+  try {
+    const { workouts, routines, scale, perim, custom, deleted, videos } = S;
+    const res = await fetch(S.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ app: 'sync', workouts, routines, scale, perim, custom, deleted, videos }) });
+    const j = await res.json(); if (!j.ok) throw new Error(j.error || 'respuesta no válida');
+    Object.assign(S.deleted, j.data.deleted);
+    for (const c of ['workouts', 'routines', 'scale', 'perim', 'custom']) fusionar(c, j.data[c]);
+    S.videos = { ...j.data.videos, ...S.videos };
+    rutinasDesdeHistorial(); S.sync.last = Date.now(); await guardar();
+    $('#estado').textContent = 'Sincronizado';
+    if (!S.active && !$('#dlg').open && !document.activeElement?.matches('input,select')) render();
+  } catch (e) { $('#estado').textContent = 'Sin sincronizar'; if (!callada) alert('Error al sincronizar: ' + e.message); }
+  sincronizando = false;
+}
+
+/* ---------- arranque ---------- */
+const TABS = { inicio: 'Inicio', entrenar: 'Entrenar', ejercicios: 'Ejercicios', cuerpo: 'Cuerpo', ajustes: 'Ajustes' };
+function render() {
+  $('#titulo').textContent = TABS[tab];
+  $('#nav').innerHTML = Object.entries(TABS).map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" data-ir="${k}">${n}</button>`).join('');
+  VISTAS[tab]($('#vista'));
+}
+function ir(t) { tab = t; render(); scrollTo(0, 0); }
+document.addEventListener('click', ev => {
+  const i = ev.target.closest('[data-ir]'); if (i) return ir(i.dataset.ir);
+  const p = ev.target.closest('[data-p]'); if (p) { periodo = p.dataset.p; return render(); }
+  const m = ev.target.closest('[data-m]'); if (m) { metrica = m.dataset.m; return render(); }
+  const e = ev.target.closest('[data-e]'); if (e) { metEntreno = e.dataset.e; return render(); }
+  const w = ev.target.closest('[data-w]'); if (w) detalleEntreno(w.dataset.w);
+});
+(async () => {
+  const g = await leer(); if (g) S = { ...S, ...g, perfil: { ...S.perfil, ...g.perfil } };
+  try { CAT = await (await fetch('data/exercises.json')).json(); } catch { CAT = []; }
+  render();
+  navigator.storage?.persist?.();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  sincronizar(true);
+  addEventListener('online', () => sincronizar(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(true); });
+})();
