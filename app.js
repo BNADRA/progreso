@@ -5,7 +5,7 @@ const fmt = (v, d = 1) => v == null || !isFinite(v) ? '–' : v.toLocaleString('
 const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-let S = { perfil: { altura: 170, edad: 30, sexo: 'H', metodo: 'xiaomi', factor: .8641, descanso: 90 },
+let S = { perfil: { altura: 170, edad: 30, sexo: 'H', metodo: 'xiaomi', factor: .8641, descanso: 90, descansoEj: 150 },
   workouts: [], routines: [], scale: [], perim: [], custom: [], videos: {}, deleted: {}, active: null, sync: { url: '', last: 0, wifi: true } };
 let CAT = [], tab = 'inicio', periodo = 'D', metrica = 'peso', metEntreno = 'vol', filtro = { q: '', m: '' };
 
@@ -29,12 +29,20 @@ function fusionar(col, items) {
 function borrar(col, id) { S.deleted[id] = Date.now(); S[col] = S[col].filter(x => x.id !== id); guardar(); }
 const ordenados = () => [...S.workouts].sort((a, b) => b.start - a.start);
 
+// Las rutinas siguen al último entreno importado de Hevy con cada nombre (últimos 60 días de historial)
 function rutinasDesdeHistorial() {
-  const vistas = new Set(S.routines.map(r => r.name));
-  for (const w of ordenados()) {
-    if (vistas.has(w.title) || S.deleted['rh-' + w.title]) continue;
+  const hevy = ordenados().filter(w => /^w\d+$/.test(w.id));
+  if (!hevy.length) return;
+  const limite = hevy[0].start - 60 * 864e5, vistas = new Set();
+  for (const w of hevy) {
+    if (vistas.has(w.title)) continue;
     vistas.add(w.title);
-    S.routines.push({ id: 'rh-' + w.title, name: w.title, upd: w.start, exercises: w.exercises.map(e => ({ name: e.name, sets: e.sets.map(s => ({ type: s.type, kg: s.kg, reps: s.reps })) })) });
+    const id = 'rh-' + w.title, r = S.routines.find(x => x.id === id);
+    if (w.start < limite) { if (r && r.upd <= w.start) { S.deleted[id] = r.upd; S.routines = S.routines.filter(x => x !== r); } continue; }
+    if (S.deleted[id] >= w.start || (r ? r.upd >= w.start : S.routines.some(x => x.name === w.title))) continue;
+    const antes = new Map((r?.exercises || []).map(e => [e.name, e]));
+    const nueva = { id, name: w.title, upd: w.start, exercises: w.exercises.map(e => ({ name: e.name, rest: antes.get(e.name)?.rest, restNext: antes.get(e.name)?.restNext, sets: e.sets.map(s => ({ type: s.type, kg: s.kg, reps: s.reps })) })) };
+    S.routines = S.routines.filter(x => x.id !== id).concat(nueva);
   }
 }
 
@@ -52,7 +60,16 @@ function listaEjercicios(q, m) {
   return [...catalogo().values()].filter(e => (!m || e.muscle === m) && t.every(x => (e.name + ' ' + e.muscle).toLowerCase().includes(x)))
     .sort((a, b) => (u[b.name] || 0) - (u[a.name] || 0) || a.name.localeCompare(b.name));
 }
-const filaEj = (e, extra = '') => `<div class="item" data-ej="${esc(e.name)}">${e.img?.[0] ? `<img loading="lazy" src="${esc(e.img[0])}" alt="">` : ''}<div><b>${esc(e.name)}</b><div class="mut">${esc(e.muscle)}${extra}</div></div></div>`;
+const MUSCULOS = { abdominals:['abs'], hamstrings:['hamstring'], adductors:['adductor'], quadriceps:['quadriceps'], biceps:['biceps'], shoulders:['front-deltoids','back-deltoids'], chest:['chest'], 'middle back':['upper-back'], calves:['calves','left-soleus','right-soleus'], glutes:['gluteal'], 'lower back':['lower-back'], lats:['upper-back'], triceps:['triceps'], traps:['trapezius'], forearms:['forearm'], neck:['neck'], abductors:['abductors'] };
+function figura(e, lado) {
+  const set = l => new Set((l || []).flatMap(m => MUSCULOS[m] || []));
+  const p = set(e.p), s = set(e.s);
+  const dibuja = k => `<svg class="fig" viewBox="0 0 1000 2000" role="img" aria-label="${k === 'f' ? 'Vista frontal' : 'Vista posterior'}">${CUERPO[k].map(([m, pts]) => pts.map(q => `<polygon class="${p.has(m) ? 'm1' : s.has(m) ? 'm2' : 'm0'}" points="${q}"/>`).join('')).join('')}</svg>`;
+  if (lado !== 'mini') return `<div class="figs">${dibuja('f')}${dibuja('b')}</div>`;
+  const n = k => CUERPO[k].filter(([m]) => p.has(m)).length;
+  return dibuja(n('b') > n('f') ? 'b' : 'f');
+}
+const filaEj = (e, extra = '') => `<div class="item" data-ej="${esc(e.name)}">${figura(e, 'mini')}<div><b>${esc(e.name)}</b><div class="mut">${esc(e.muscle)}${extra}</div></div></div>`;
 function selectorMusculo(id, v) {
   const ms = [...new Set([...catalogo().values()].map(e => e.muscle))].sort();
   return `<select id="${id}"><option value="">Todos los músculos</option>${ms.map(m => `<option ${m === v ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
@@ -71,14 +88,14 @@ function anterior(name) {
   return [];
 }
 function detalleEjercicio(name) {
-  const e = catalogo().get(name) || { name, img: [], muscle: 'otros' };
+  const e = catalogo().get(name) || { name, muscle: 'otros' };
   const ses = ordenados().reverse().map(w => ({ t: w.start, s: w.exercises.filter(x => x.name === name).flatMap(x => x.sets).filter(s => s.type !== 'warmup') })).filter(x => x.s.length);
   const serie = f => ses.map(x => ({ t: x.t, v: f(x.s) }));
   const lastre = ses.some(x => x.s.some(s => s.kg > 0));
   const d = $('#dlg'), url = S.videos[name];
   const vid = url && /^https?:\/\//i.test(url) ? url : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' exercise technique');
   d.innerHTML = `<div class="row"><h2 class="grow">${esc(name)}</h2><button id="bx">Cerrar</button></div>
-  ${e.img?.length ? `<div class="anim">${e.img.map(i => `<img src="${esc(i)}" alt="">`).join('')}</div>` : ''}
+  ${figura(e)}<p class="mut"><span class="punto m1"></span>Músculo principal <span class="punto m2"></span>Secundario</p>
   <div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(vid)}">Ver vídeo</a><button id="bv">Elegir mi vídeo</button></div>
   <p class="mut">${esc(e.muscle)} · ${ses.length} sesiones. El vídeo necesita conexión.</p>
   ${e.steps?.length ? `<details><summary>Instrucciones (en inglés)</summary><ol>${e.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
@@ -133,7 +150,7 @@ function grafica(el, titulo, datos, p = 'D', barras = false, dec = 1) {
 /* ---------- entreno en curso ---------- */
 function empezar(rutina) {
   if (S.active && !confirm('Ya hay un entreno en curso. ¿Descartarlo?')) return;
-  S.active = { id: uid('w'), title: rutina?.name || 'Entreno', start: Date.now(), notes: '', exercises: (rutina?.exercises || []).map(e => ({ name: e.name, notes: '', sets: e.sets.map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) })) };
+  S.active = { id: uid('w'), routine: rutina?.id, title: rutina?.name || 'Entreno', start: Date.now(), notes: '', exercises: (rutina?.exercises || []).map(e => ({ name: e.name, notes: '', rest: e.rest, restNext: e.restNext, sets: e.sets.map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) })) };
   guardar(); ir('entrenar');
 }
 function terminar() {
@@ -144,21 +161,30 @@ function terminar() {
   S.active = null; pararDescanso(); guardar(); render(); sincronizar(true);
 }
 let reloj;
-function descansar() {
-  clearInterval(reloj); let fin = Date.now() + S.perfil.descanso * 1000; const el = $('#descanso');
-  if (!S.perfil.descanso) return;
+function descansar(segundos, texto) {
+  pararDescanso(); let fin = Date.now() + segundos * 1000; const el = $('#descanso');
+  if (!segundos) return;
   el.hidden = false;
   el.innerHTML = '<b></b><span class="row"><button id="mas">+15 s</button><button id="salta">Saltar</button></span>';
-  const tic = () => { const s = Math.ceil((fin - Date.now()) / 1000); if (s <= 0) { pararDescanso(); navigator.vibrate?.([300, 100, 300]); return; } el.querySelector('b').textContent = `Descanso ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const tic = () => { const s = Math.ceil((fin - Date.now()) / 1000); if (s <= 0) { pararDescanso(); navigator.vibrate?.([300, 100, 300]); return; } el.querySelector('b').textContent = `${texto} ${reloj_(s)}`; };
   el.querySelector('#mas').onclick = () => { fin += 15000; tic(); }; el.querySelector('#salta').onclick = pararDescanso;
   tic(); reloj = setInterval(tic, 500);
 }
+const reloj_ = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function pararDescanso() { clearInterval(reloj); $('#descanso').hidden = true; }
+const dSerie = e => e.rest ?? S.perfil.descanso;
+const dCambio = e => e.restNext ?? S.perfil.descansoEj;
+// Los descansos ajustados durante el entreno se recuerdan en la rutina
+function recordarDescanso(e) {
+  const r = S.routines.find(x => x.id === S.active?.routine), x = r?.exercises.find(x => x.name === e.name);
+  if (x) { x.rest = e.rest; x.restNext = e.restNext; r.upd = Date.now(); }
+}
 
 function vistaActiva(v) {
   const a = S.active;
   v.innerHTML = `<div class="card"><input id="at" class="wide" value="${esc(a.title)}" aria-label="Nombre del entreno"><p class="mut">Empezado a las ${new Date(a.start).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</p></div>` +
     a.exercises.map((e, i) => { const prev = anterior(e.name); return `<div class="card" data-i="${i}"><div class="row"><h2 class="grow" data-ej="${esc(e.name)}">${esc(e.name)}</h2><button data-a="quitar" aria-label="Quitar ejercicio">✕</button></div>
+    <div class="campos dos"><label>Descanso entre series (s)<input inputmode="numeric" data-r="rest" value="${dSerie(e)}"></label><label>Al cambiar de ejercicio (s)<input inputmode="numeric" data-r="restNext" value="${dCambio(e)}"></label></div>
     <table class="sets"><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th>Hecha</th></tr>${e.sets.map((s, j) => `<tr data-j="${j}" class="${s.done ? 'done' : ''}"><td><button data-a="tipo" title="Tocar para marcar calentamiento">${s.type === 'warmup' ? 'C' : j + 1}</button></td><td class="mut">${prev[j] ? fmt(prev[j].kg, prev[j].kg % 1 ? 1 : 0) + ' × ' + prev[j].reps : '–'}</td><td><input inputmode="decimal" data-f="kg" value="${s.kg ?? ''}"></td><td><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}"></td><td><button data-a="ok" aria-label="Serie hecha">✓</button></td></tr>`).join('')}</table>
     <div class="row"><button data-a="mas">+ Serie</button><button data-a="menos">− Serie</button></div></div>`; }).join('') +
     `<button class="wide" id="add">Añadir ejercicio</button><button class="wide pri" id="fin">Terminar entreno</button><button class="wide" id="no">Descartar</button>`;
@@ -168,11 +194,14 @@ function vistaActiva(v) {
   $('#no').onclick = () => { if (confirm('¿Descartar este entreno?')) { S.active = null; pararDescanso(); guardar(); render(); } };
   v.querySelectorAll('.card[data-i]').forEach(c => {
     const e = a.exercises[c.dataset.i];
-    c.oninput = ev => { const tr = ev.target.closest('tr'); e.sets[tr.dataset.j][ev.target.dataset.f] = num(ev.target.value); guardar(); };
+    c.oninput = ev => { const d = ev.target.dataset.r; if (d) { e[d] = num(ev.target.value); recordarDescanso(e); guardar(); return; } const tr = ev.target.closest('tr'); e.sets[tr.dataset.j][ev.target.dataset.f] = num(ev.target.value); guardar(); };
     c.onclick = ev => {
       const b = ev.target.closest('[data-a]'); if (!b) { const h = ev.target.closest('h2'); if (h) detalleEjercicio(e.name); return; }
       const s = e.sets[b.closest('tr')?.dataset.j];
-      if (b.dataset.a === 'ok') { s.done = !s.done; if (s.done) descansar(); }
+      if (b.dataset.a === 'ok') { s.done = !s.done; if (!s.done) pararDescanso();
+        else if (e.sets.some(x => !x.done)) descansar(dSerie(e), 'Descanso entre series');
+        else if (a.exercises.some(x => x.sets.some(y => !y.done))) descansar(dCambio(e), 'Cambio de ejercicio');
+        else pararDescanso(); }
       if (b.dataset.a === 'tipo') s.type = s.type === 'warmup' ? 'normal' : 'warmup';
       if (b.dataset.a === 'mas') { const u = e.sets.at(-1); e.sets.push({ type: 'normal', kg: u?.kg || 0, reps: u?.reps || 10, done: false }); }
       if (b.dataset.a === 'menos') e.sets.pop();
@@ -186,12 +215,14 @@ function editarRutina(r) {
   const d = $('#dlg'), c = structuredClone(r || { id: uid('r'), name: 'Nueva rutina', exercises: [] });
   const pinta = () => {
     d.innerHTML = `<div class="row"><input id="rn" class="grow" value="${esc(c.name)}" aria-label="Nombre"><button id="bx">Cerrar</button></div>
-    ${c.exercises.map((e, i) => `<div class="item" data-i="${i}"><div><b>${esc(e.name)}</b><div class="row mut">Series <input style="width:64px" inputmode="numeric" data-f="n" value="${e.sets.length}"> Reps <input style="width:64px" inputmode="numeric" data-f="reps" value="${e.sets[0]?.reps ?? 10}"> kg <input style="width:72px" inputmode="decimal" data-f="kg" value="${e.sets[0]?.kg ?? 0}"></div></div><button data-a="up" aria-label="Subir">↑</button><button data-a="rm" aria-label="Quitar">✕</button></div>`).join('')}
+    ${c.exercises.map((e, i) => `<div class="ej" data-i="${i}"><div class="row"><b class="grow">${esc(e.name)}</b><button data-a="up" aria-label="Subir">↑</button><button data-a="rm" aria-label="Quitar">✕</button></div>
+    <div class="campos"><label>Series<input inputmode="numeric" data-f="n" value="${e.sets.length}"></label><label>Reps<input inputmode="numeric" data-f="reps" value="${e.sets[0]?.reps ?? 10}"></label><label>Peso (kg)<input inputmode="decimal" data-f="kg" value="${e.sets[0]?.kg ?? 0}"></label></div>
+    <div class="campos dos"><label>Descanso entre series (s)<input inputmode="numeric" data-f="rest" value="${dSerie(e)}"></label><label>Al cambiar de ejercicio (s)<input inputmode="numeric" data-f="restNext" value="${dCambio(e)}"></label></div></div>`).join('')}
     <button class="wide" id="ra">Añadir ejercicio</button><button class="wide pri" id="rg">Guardar</button>${r ? '<button class="wide" id="rb">Borrar rutina</button>' : ''}`;
     $('#bx').onclick = () => d.close(); $('#rn').oninput = ev => c.name = ev.target.value;
-    d.querySelectorAll('.item').forEach(it => {
+    d.querySelectorAll('.ej').forEach(it => {
       const e = c.exercises[it.dataset.i];
-      it.onchange = ev => { const f = ev.target.dataset.f, val = num(ev.target.value); if (f === 'n') { const base = e.sets[0] || { kg: 0, reps: 10 }; e.sets = Array.from({ length: Math.min(20, Math.max(1, val)) }, (_, k) => e.sets[k] || { ...base }); } else e.sets.forEach(s => s[f] = val); };
+      it.onchange = ev => { const f = ev.target.dataset.f, val = num(ev.target.value); if (f === 'rest' || f === 'restNext') e[f] = val; else if (f === 'n') { const base = e.sets[0] || { kg: 0, reps: 10 }; e.sets = Array.from({ length: Math.min(20, Math.max(1, val)) }, (_, k) => e.sets[k] || { ...base }); } else if (f) e.sets.forEach(s => s[f] = val); };
       it.onclick = ev => { const a = ev.target.dataset.a, i = +it.dataset.i; if (a === 'rm') { c.exercises.splice(i, 1); pinta(); } if (a === 'up' && i) { [c.exercises[i - 1], c.exercises[i]] = [c.exercises[i], c.exercises[i - 1]]; pinta(); } };
     });
     $('#ra').onclick = () => { d.close(); elegirEjercicio(n => { c.exercises.push({ name: n, sets: [1, 2, 3, 4].map(() => ({ type: 'normal', kg: anterior(n)[0]?.kg || 0, reps: anterior(n)[0]?.reps || 10 })) }); pinta(); d.showModal(); }); };
@@ -224,12 +255,16 @@ const VISTAS = {
     if (S.active) return vistaActiva(v);
     v.innerHTML = `<button class="pri wide" id="vacio">Empezar entreno vacío</button>
     <div class="card" style="margin-top:12px"><h2>Rutinas</h2>${[...S.routines].sort((a, b) => a.name.localeCompare(b.name)).map(r => `<div class="item" data-r="${esc(r.id)}"><div><b>${esc(r.name)}</b><div class="mut">${r.exercises.map(e => esc(e.name)).join(', ')}</div></div><button data-a="ed">Editar</button><button class="pri" data-a="go">Empezar</button></div>`).join('')}<button class="wide" id="nr">Nueva rutina</button></div>
+    <div class="card"><h2>Descansos por defecto</h2><div class="campos dos"><label>Entre series (s)<input inputmode="numeric" data-d="descanso" value="${S.perfil.descanso}"></label><label>Entre ejercicios (s)<input inputmode="numeric" data-d="descansoEj" value="${S.perfil.descansoEj}"></label></div><p class="mut">Cada ejercicio puede tener los suyos desde la rutina o durante el entreno.</p></div>
+    <div class="card"><h2>Actualizar desde Hevy</h2><label class="btn wide">Importar CSV de Hevy<input type="file" accept=".csv,text/csv" id="hv" hidden></label></div>
     ${chips(PERIODOS, periodo, 'p')}${chips({ vol: 'Volumen', series: 'Series', ses: 'Entrenos' }, metEntreno, 'e')}<div id="ge"></div>
     <div class="card"><h2>Historial</h2>${ordenados().slice(0, 40).map(itemEntreno).join('')}</div>`;
     const f = { vol: volumen, series: nSeries, ses: () => 1 }[metEntreno];
     grafica($('#ge'), { vol: 'Volumen total (kg)', series: 'Series efectivas', ses: 'Entrenos' }[metEntreno], agrupar(S.workouts.map(w => ({ t: w.start, v: f(w) })), periodo, true), periodo, true, 0);
-    $('#vacio').onclick = () => empezar(); $('#nr').onclick = () => editarRutina();
-    v.querySelectorAll('[data-r]').forEach(el => el.onclick = ev => { const r = S.routines.find(x => x.id === el.dataset.r); if (ev.target.dataset.a === 'go') empezar(r); else editarRutina(r); });
+    $('#vacio').onclick = () => empezar();
+    $('#hv').onchange = ev => importar('hevy', ev.target.files[0]);
+    v.querySelectorAll('[data-d]').forEach(i => i.onchange = () => { S.perfil[i.dataset.d] = num(i.value); guardar(); }); $('#nr').onclick = () => editarRutina();
+    v.querySelectorAll('.item[data-r]').forEach(el => el.onclick = ev => { const r = S.routines.find(x => x.id === el.dataset.r); if (ev.target.dataset.a === 'go') empezar(r); else editarRutina(r); });
   },
   ejercicios(v) {
     v.innerHTML = `<div class="row"><input id="q" class="grow" placeholder="Buscar ejercicio" value="${esc(filtro.q)}">${selectorMusculo('m', filtro.m)}</div><div class="card" style="margin-top:10px" id="le"></div>`;
@@ -249,15 +284,15 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 2</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
-    <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label><label class="grow">Descanso (s)<br><input data-k="descanso" inputmode="numeric" value="${p.descanso}" style="width:100%"></label></div></div>
+    <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
     <label class="btn wide">CSV de Hevy<input type="file" accept=".csv,text/csv" data-imp="hevy" hidden></label>
     <label class="btn wide">CSV de openScale<input type="file" accept=".csv,text/csv" data-imp="scale" hidden></label></div>
     <div class="card"><h2>Sincronización con Google</h2><p class="mut">Pega la dirección de tu script (termina en ?k=tu-clave).</p><input id="url" style="width:100%" value="${esc(S.sync.url)}" placeholder="https://script.google.com/macros/s/…/exec?k=…"><label class="row" style="margin-top:8px"><input type="checkbox" id="wf" ${S.sync.wifi !== false ? 'checked' : ''}> Sincronización automática solo con wifi</label><button class="wide pri" id="sy">Sincronizar ahora</button><p class="mut">${S.sync.last ? 'Última: ' + new Date(S.sync.last).toLocaleString('es-ES') : 'Nunca sincronizado.'}</p></div>
     <div class="card"><h2>Copia de seguridad</h2><button class="wide" id="ex">Descargar copia</button><label class="btn wide">Restaurar o añadir copia<input type="file" accept=".json" data-imp="json" hidden></label></div>`;
-    v.querySelectorAll('[data-k]').forEach(i => i.onchange = () => { const k = i.dataset.k; S.perfil[k] = k === 'sexo' || k === 'metodo' ? i.value : num(i.value) || S.perfil[k]; if (k === 'descanso') S.perfil[k] = num(i.value); guardar(); });
+    v.querySelectorAll('[data-k]').forEach(i => i.onchange = () => { const k = i.dataset.k; S.perfil[k] = k === 'sexo' || k === 'metodo' ? i.value : num(i.value) || S.perfil[k]; guardar(); });
     v.querySelectorAll('[data-imp]').forEach(i => i.onchange = () => importar(i.dataset.imp, i.files[0]));
     $('#url').onchange = ev => { S.sync.url = ev.target.value.trim(); guardar(); };
     $('#wf').onchange = ev => { S.sync.wifi = ev.target.checked; guardar(); };
@@ -335,6 +370,11 @@ document.addEventListener('click', ev => {
   const g = await leer(); if (g) S = { ...S, ...g, perfil: { ...S.perfil, ...g.perfil } };
   try { CAT = await (await fetch('data/exercises.json')).json(); } catch { CAT = []; }
   render();
+  if (location.search.includes('compartido')) {
+    history.replaceState(null, '', './');
+    const c = await caches.open('compartido'), r = await c.match('archivo');
+    if (r) { const txt = await r.text(); await c.delete('archivo'); const head = txt.slice(0, 500); await importar(head.includes('exercise_title') ? 'hevy' : head.includes('WEIGHT') ? 'scale' : 'json', new File([txt], 'compartido')); }
+  }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   sincronizar(true);

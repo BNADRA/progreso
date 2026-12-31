@@ -1,3 +1,4 @@
 - calc.js: fórmulas portadas de https://github.com/dckiller51/bodymiscale (Apache-2.0), basadas en la ingeniería inversa de RX14.
   Adaptadas de Python a JavaScript. Texto de la licencia en LICENSE-bodymiscale.txt.
-- data/exercises.json e img/: https://github.com/yuhonas/free-exercise-db (dominio público, Unlicense).
+- data/exercises.json: https://github.com/yuhonas/free-exercise-db (dominio público, Unlicense).
+- body.js: https://github.com/giavinh79/react-body-highlighter (MIT). Texto en LICENSE-body.txt.
