@@ -33,10 +33,13 @@ nav button.on{color:var(--acc);font-weight:700}
 #descanso[hidden]{display:none}#descanso button{color:#fff;background:transparent;border-color:#fff6;padding:4px 10px}
 dialog{width:min(640px,94vw);max-height:88vh;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px}
 dialog::backdrop{background:#0008}
-.fig{width:44px;height:88px;flex:none}.m0{fill:#c9c8c2}.m1{fill:#e0453a}.m2{fill:#f4a58a}
-@media(prefers-color-scheme:dark){.m0{fill:#4a4a45}.m2{fill:#8f4a3c}}
-.figs{display:flex;justify-content:center;gap:24px}.figs .fig{width:40%;max-width:150px;height:auto}
-.punto{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}.punto.m1{background:#e0453a}.punto.m2{background:#f4a58a}
+.mapa{position:relative;display:block;aspect-ratio:240/460}.mapa img{position:absolute;inset:0;width:100%;height:100%}.mapa img.sec{opacity:.5}
+.mini{width:64px;height:64px;flex:none;border-radius:10px;background-color:#e8ecf2;display:flex;justify-content:center;overflow:hidden}.mini .mapa{height:100%}
+.foto{display:block;background-repeat:no-repeat;background-size:200% 100%;background-position:100% 0;background-color:#e8ecf2}
+.figs{display:flex;justify-content:center;gap:12px;background:#e8ecf2;border-radius:12px;padding:8px;margin-top:8px}.figs .mapa{width:42%;max-width:160px}
+.mov{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;cursor:zoom-in}.mov.grande{grid-template-columns:1fr;cursor:zoom-out}.mov figure{margin:0}.mov .foto{aspect-ratio:1;border-radius:12px}.mov figcaption{text-align:center;font-size:13px;color:var(--mut);margin-top:2px}
+h3{font-size:15px;margin:14px 0 4px}ol{padding-left:20px;margin:4px 0 12px}
+.punto{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}.punto.m1{background:#d8352c}.punto.m2{background:#f2906e}
 .campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px;align-items:end}.campos.dos{grid-template-columns:repeat(2,minmax(0,1fr))}
 .campos label{display:flex;flex-direction:column;justify-content:flex-end;font-size:12px;color:var(--mut)}.campos input{width:100%;text-align:center;color:var(--ink);font-size:16px}
 .ej{padding:12px 0;border-top:1px solid var(--line)}

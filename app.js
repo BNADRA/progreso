@@ -60,14 +60,25 @@ function listaEjercicios(q, m) {
   return [...catalogo().values()].filter(e => (!m || e.muscle === m) && t.every(x => (e.name + ' ' + e.muscle).toLowerCase().includes(x)))
     .sort((a, b) => (u[b.name] || 0) - (u[a.name] || 0) || a.name.localeCompare(b.name));
 }
-const MUSCULOS = { abdominals:['abs'], hamstrings:['hamstring'], adductors:['adductor'], quadriceps:['quadriceps'], biceps:['biceps'], shoulders:['front-deltoids','back-deltoids'], chest:['chest'], 'middle back':['upper-back'], calves:['calves','left-soleus','right-soleus'], glutes:['gluteal'], 'lower back':['lower-back'], lats:['upper-back'], triceps:['triceps'], traps:['trapezius'], forearms:['forearm'], neck:['neck'], abductors:['abductors'] };
+// Capas del mapa muscular: vista (f = delante, b = detrás) y músculo
+const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', 'b_glutes', 'b_hamstrings', 'b_lats', 'b_lower-back', 'b_middle-back', 'b_neck', 'b_rear-delts', 'b_side-delts', 'b_traps', 'b_triceps', 'f_abdominals', 'f_abductors', 'f_adductors', 'f_biceps', 'f_chest', 'f_forearms', 'f_front-delts', 'f_neck', 'f_obliques', 'f_quadriceps', 'f_side-delts']);
+const zonas = l => (l || []).flatMap(m => m === 'shoulders' ? ['front-delts', 'side-delts', 'rear-delts'] : [m.replaceAll(' ', '-')]);
 function figura(e, lado) {
-  const set = l => new Set((l || []).flatMap(m => MUSCULOS[m] || []));
-  const p = set(e.p), s = set(e.s);
-  const dibuja = k => `<svg class="fig" viewBox="0 0 1000 2000" role="img" aria-label="${k === 'f' ? 'Vista frontal' : 'Vista posterior'}">${CUERPO[k].map(([m, pts]) => pts.map(q => `<polygon class="${p.has(m) ? 'm1' : s.has(m) ? 'm2' : 'm0'}" points="${q}"/>`).join('')).join('')}</svg>`;
+  const p = zonas(e.p), s = zonas(e.s).filter(m => !p.includes(m));
+  const capa = (v, m, c) => CAPAS.has(v + '_' + m) ? `<img class="${c}" src="m_${v}_${m}.webp" alt="" loading="lazy">` : '';
+  const dibuja = v => `<span class="mapa" role="img" aria-label="${v === 'f' ? 'Vista frontal' : 'Vista posterior'}"><img src="base_${v}.webp" alt="" loading="lazy">${s.map(m => capa(v, m, 'sec')).join('')}${p.map(m => capa(v, m, '')).join('')}</span>`;
   if (lado !== 'mini') return `<div class="figs">${dibuja('f')}${dibuja('b')}</div>`;
-  const n = k => CUERPO[k].filter(([m]) => p.has(m)).length;
-  return dibuja(n('b') > n('f') ? 'b' : 'f');
+  if (e.pose) return `<span class="mini foto" style="background-image:url(p-${e.pose}.webp)"></span>`;
+  const n = v => p.filter(m => CAPAS.has(v + '_' + m)).length;
+  return `<span class="mini">${dibuja(n('b') > n('f') ? 'b' : 'f')}</span>`;
+}
+const filaMini = n => { const e = catalogo().get(n); return e && (e.pose || e.p?.length) ? `<span data-ver>${figura(e, 'mini')}</span>` : ''; };
+const movimiento = e => e.pose ? `<div class="mov" title="Toca para ampliar">${['Inicio', 'Final'].map((t, k) => `<figure><span class="foto" role="img" aria-label="${t}" style="background-image:url(p-${e.pose}.webp);background-position:${k * 100}% 0"></span><figcaption>${t}</figcaption></figure>`).join('')}</div>` : '';
+function instrucciones(e) {
+  if (e.es) return `<h3>Cómo se hace</h3><ol>${e.es.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  if (!e.steps?.length) return '';
+  const url = 'https://translate.google.com/?sl=en&tl=es&op=translate&text=' + encodeURIComponent(e.steps.join(' '));
+  return `<p><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Instrucciones en español (traductor)</a></p>`;
 }
 const filaEj = (e, extra = '') => `<div class="item" data-ej="${esc(e.name)}">${figura(e, 'mini')}<div><b>${esc(e.name)}</b><div class="mut">${esc(e.muscle)}${extra}</div></div></div>`;
 function selectorMusculo(id, v) {
@@ -93,16 +104,18 @@ function detalleEjercicio(name) {
   const serie = f => ses.map(x => ({ t: x.t, v: f(x.s) }));
   const lastre = ses.some(x => x.s.some(s => s.kg > 0));
   const d = $('#dlg'), url = S.videos[name];
-  const vid = url && /^https?:\/\//i.test(url) ? url : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' exercise technique');
+  const vid = url && /^https?:\/\//i.test(url) ? url : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' técnica correcta');
   d.innerHTML = `<div class="row"><h2 class="grow">${esc(name)}</h2><button id="bx">Cerrar</button></div>
-  ${figura(e)}<p class="mut"><span class="punto m1"></span>Músculo principal <span class="punto m2"></span>Secundario</p>
+  ${movimiento(e)}${figura(e)}<p class="mut"><span class="punto m1"></span>Músculo principal <span class="punto m2"></span>Secundario</p>
   <div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(vid)}">Ver vídeo</a><button id="bv">Elegir mi vídeo</button></div>
   <p class="mut">${esc(e.muscle)} · ${ses.length} sesiones. El vídeo necesita conexión.</p>
-  ${e.steps?.length ? `<details><summary>Instrucciones (en inglés)</summary><ol>${e.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
+  ${instrucciones(e)}
   <div id="g1"></div><div id="g2"></div>`;
   $('#bx').onclick = () => d.close();
   $('#bv').onclick = () => { const u = prompt('Pega el enlace del vídeo (vacío para quitarlo)', url || ''); if (u === null) return; if (u.trim()) S.videos[name] = u.trim(); else delete S.videos[name]; guardar(); detalleEjercicio(name); };
+  const mov = d.querySelector('.mov'); if (mov) mov.onclick = () => mov.classList.toggle('grande');
   if (!d.open) d.showModal();
+  d.scrollTop = 0;
   if (ses.length) {
     grafica($('#g1'), lastre ? 'Carga máxima (kg)' : 'Repeticiones máximas', serie(s => Math.max(...s.map(x => lastre ? x.kg : x.reps))));
     grafica($('#g2'), lastre ? '1RM estimado, Epley (kg)' : 'Repeticiones totales', serie(s => lastre ? Math.max(...s.map(x => x.kg * (1 + x.reps / 30))) : s.reduce((a, x) => a + x.reps, 0)));
@@ -183,7 +196,7 @@ function recordarDescanso(e) {
 function vistaActiva(v) {
   const a = S.active;
   v.innerHTML = `<div class="card"><input id="at" class="wide" value="${esc(a.title)}" aria-label="Nombre del entreno"><p class="mut">Empezado a las ${new Date(a.start).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</p></div>` +
-    a.exercises.map((e, i) => { const prev = anterior(e.name); return `<div class="card" data-i="${i}"><div class="row"><h2 class="grow" data-ej="${esc(e.name)}">${esc(e.name)}</h2><button data-a="quitar" aria-label="Quitar ejercicio">✕</button></div>
+    a.exercises.map((e, i) => { const prev = anterior(e.name); return `<div class="card" data-i="${i}"><div class="row">${filaMini(e.name)}<h2 class="grow" data-ej="${esc(e.name)}">${esc(e.name)}</h2><button data-a="quitar" aria-label="Quitar ejercicio">✕</button></div>
     <div class="campos dos"><label>Descanso entre series (s)<input inputmode="numeric" data-r="rest" value="${dSerie(e)}"></label><label>Al cambiar de ejercicio (s)<input inputmode="numeric" data-r="restNext" value="${dCambio(e)}"></label></div>
     <table class="sets"><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th>Hecha</th></tr>${e.sets.map((s, j) => `<tr data-j="${j}" class="${s.done ? 'done' : ''}"><td><button data-a="tipo" title="Tocar para marcar calentamiento">${s.type === 'warmup' ? 'C' : j + 1}</button></td><td class="mut">${prev[j] ? fmt(prev[j].kg, prev[j].kg % 1 ? 1 : 0) + ' × ' + prev[j].reps : '–'}</td><td><input inputmode="decimal" data-f="kg" value="${s.kg ?? ''}"></td><td><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}"></td><td><button data-a="ok" aria-label="Serie hecha">✓</button></td></tr>`).join('')}</table>
     <div class="row"><button data-a="mas">+ Serie</button><button data-a="menos">− Serie</button></div></div>`; }).join('') +
@@ -196,7 +209,7 @@ function vistaActiva(v) {
     const e = a.exercises[c.dataset.i];
     c.oninput = ev => { const d = ev.target.dataset.r; if (d) { e[d] = num(ev.target.value); recordarDescanso(e); guardar(); return; } const tr = ev.target.closest('tr'); e.sets[tr.dataset.j][ev.target.dataset.f] = num(ev.target.value); guardar(); };
     c.onclick = ev => {
-      const b = ev.target.closest('[data-a]'); if (!b) { const h = ev.target.closest('h2'); if (h) detalleEjercicio(e.name); return; }
+      const b = ev.target.closest('[data-a]'); if (!b) { const h = ev.target.closest('h2, [data-ver]'); if (h) detalleEjercicio(e.name); return; }
       const s = e.sets[b.closest('tr')?.dataset.j];
       if (b.dataset.a === 'ok') { s.done = !s.done; if (!s.done) pararDescanso();
         else if (e.sets.some(x => !x.done)) descansar(dSerie(e), 'Descanso entre series');
@@ -284,7 +297,7 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 2</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 3</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
     <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
@@ -368,7 +381,7 @@ document.addEventListener('click', ev => {
 });
 (async () => {
   const g = await leer(); if (g) S = { ...S, ...g, perfil: { ...S.perfil, ...g.perfil } };
-  try { CAT = await (await fetch('data/exercises.json')).json(); } catch { CAT = []; }
+  try { CAT = await (await fetch('exercises.json')).json(); } catch { CAT = []; }
   render();
   if (location.search.includes('compartido')) {
     history.replaceState(null, '', './');
