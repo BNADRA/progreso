@@ -78,12 +78,16 @@ function inferir(nombre) {
   const r = REGLAS.find(x => x[0].test(nombre.toLowerCase()));
   return r && { p: r[1], s: r[2] || [], muscle: NOMBRES[r[1][0]] };
 }
+// Índice de imágenes: sirve para encontrar la animación aunque el catálogo esté desfasado
+let ANIM = {};
+const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function catalogo() {
   const propios = new Map();
   for (const e of CAT) propios.set(e.name, e);
   for (const e of S.custom) propios.set(e.name, { ...propios.get(e.name), ...e });
   for (const lista of [S.workouts, S.routines, S.active ? [S.active] : []]) for (const w of lista) for (const e of w.exercises) if (!propios.has(e.name)) propios.set(e.name, { name: e.name, muscle: 'otros' });
   for (const [k, e] of propios) if (!e.p?.length) { const i = inferir(k); if (i) propios.set(k, { ...e, ...i }); }
+  for (const [k, e] of propios) if (!e.pose && ANIM['a-' + slug(k) + '.webp']) propios.set(k, { ...e, pose: slug(k) });
   return propios;
 }
 const usos = () => { const u = {}; for (const w of S.workouts) for (const e of w.exercises) u[e.name] = (u[e.name] || 0) + 1; return u; };
@@ -369,7 +373,7 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 5</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 6 · Catálogo: ${CAT.length} ejercicios (${CAT.filter(e => e.pose).length} animados) · Animaciones descargadas: ${Object.keys(ANIM).filter(k => k.startsWith('a-')).length}</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
     <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
@@ -454,6 +458,7 @@ document.addEventListener('click', ev => {
 (async () => {
   const g = await leer(); if (g) S = { ...S, ...g, perfil: { ...S.perfil, ...g.perfil } };
   try { CAT = await (await fetch('exercises.json')).json(); } catch { CAT = []; }
+  try { ANIM = await (await fetch('media.json')).json(); } catch { ANIM = {}; }
   render();
   if (location.search.includes('compartido')) {
     history.replaceState(null, '', './');
