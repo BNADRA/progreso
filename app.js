@@ -41,17 +41,49 @@ function rutinasDesdeHistorial() {
     if (w.start < limite) { if (r && r.upd <= w.start) { S.deleted[id] = r.upd; S.routines = S.routines.filter(x => x !== r); } continue; }
     if (S.deleted[id] >= w.start || (r ? r.upd >= w.start : S.routines.some(x => x.name === w.title))) continue;
     const antes = new Map((r?.exercises || []).map(e => [e.name, e]));
-    const nueva = { id, name: w.title, upd: w.start, exercises: w.exercises.map(e => ({ name: e.name, rest: antes.get(e.name)?.rest, restNext: antes.get(e.name)?.restNext, sets: e.sets.map(s => ({ type: s.type, kg: s.kg, reps: s.reps })) })) };
+    const nueva = { id, name: w.title, upd: w.start, exercises: w.exercises.map(e => ({ name: e.name, rest: antes.get(e.name)?.rest, restNext: antes.get(e.name)?.restNext, sets: e.sets.map((s, k) => ({ type: s.type, kg: s.kg, reps: s.reps, rest: antes.get(e.name)?.sets[k]?.rest })) })) };
     S.routines = S.routines.filter(x => x.id !== id).concat(nueva);
   }
 }
 
 /* ---------- ejercicios ---------- */
+const NOMBRES = { abdominals: 'abdominales', hamstrings: 'isquiotibiales', adductors: 'aductores', quadriceps: 'cuádriceps', biceps: 'bíceps', shoulders: 'hombros', chest: 'pecho', 'middle back': 'espalda media', calves: 'gemelos', glutes: 'glúteos', 'lower back': 'lumbar', lats: 'dorsales', triceps: 'tríceps', traps: 'trapecio', forearms: 'antebrazos', neck: 'cuello', abductors: 'abductores' };
+// Por el nombre (inglés de Hevy o español). El orden importa: lo específico va antes.
+const REGLAS = [
+  [/skull|french|franc[eé]s|rompecr[aá]neos/, ['triceps'], ['forearms']],
+  [/leg curl|curl femoral|nordic/, ['hamstrings']],
+  [/wrist|mu[ñn]eca/, ['forearms']],
+  [/tr[ií]ceps|push ?down|kick ?back|\bdips?\b|fondos/, ['triceps'], ['chest']],
+  [/curl/, ['biceps'], ['forearms']],
+  [/leg extension|extensi[oó]n de (cu[aá]driceps|piernas?)/, ['quadriceps']],
+  [/hip thrust|glute|gl[uú]teo|bridge|puente/, ['glutes'], ['hamstrings']],
+  [/romanian|rumano|stiff|good morning|buenos d[ií]as/, ['hamstrings', 'glutes'], ['lower back']],
+  [/deadlift|peso muerto/, ['lower back', 'glutes', 'hamstrings'], ['quadriceps', 'traps']],
+  [/abduc/, ['abductors']], [/aduc|adduc/, ['adductors']],
+  [/calf|calves|gemelo|talones/, ['calves']],
+  [/squat|sentadilla|lunge|zancada|step ?up|split|leg press|prensa/, ['quadriceps', 'glutes'], ['hamstrings']],
+  [/upright row|remo al ment[oó]n/, ['shoulders', 'traps']],
+  [/rear delt|reverse fly|face pull|p[aá]jaro/, ['shoulders'], ['middle back', 'traps']],
+  [/pull ?up|chin ?up|pull ?down|jal[oó]n|dominada|pull ?over/, ['lats'], ['biceps', 'middle back']],
+  [/\brow\b|\bremo\b/, ['middle back', 'lats'], ['biceps', 'shoulders']],
+  [/shrug|encogimiento/, ['traps']],
+  [/lateral raise|front raise|elevaci[oó]n(es)? (lateral|frontal)/, ['shoulders']],
+  [/overhead press|shoulder press|military|arnold|militar|press de hombros?/, ['shoulders'], ['triceps']],
+  [/leg raise|knee raise|crunch|sit ?up|plank|plancha|russian|ab wheel|elevaci[oó]n(es)? de (piernas|rodillas)|abdom|encogimientos/, ['abdominals'], ['obliques']],
+  [/back extension|hyperextension|superman|lumbar/, ['lower back'], ['glutes']],
+  [/neck|cuello/, ['neck']],
+  [/bench|chest|\bfly\b|flye|push ?up|flexion|pecho|banca|apertura|press/, ['chest'], ['triceps', 'shoulders']]
+];
+function inferir(nombre) {
+  const r = REGLAS.find(x => x[0].test(nombre.toLowerCase()));
+  return r && { p: r[1], s: r[2] || [], muscle: NOMBRES[r[1][0]] };
+}
 function catalogo() {
   const propios = new Map();
   for (const e of CAT) propios.set(e.name, e);
-  for (const e of S.custom) propios.set(e.name, e);
-  for (const w of S.workouts) for (const e of w.exercises) if (!propios.has(e.name)) propios.set(e.name, { name: e.name, muscle: 'otros', img: [] });
+  for (const e of S.custom) propios.set(e.name, { ...propios.get(e.name), ...e });
+  for (const lista of [S.workouts, S.routines, S.active ? [S.active] : []]) for (const w of lista) for (const e of w.exercises) if (!propios.has(e.name)) propios.set(e.name, { name: e.name, muscle: 'otros' });
+  for (const [k, e] of propios) if (!e.p?.length) { const i = inferir(k); if (i) propios.set(k, { ...e, ...i }); }
   return propios;
 }
 const usos = () => { const u = {}; for (const w of S.workouts) for (const e of w.exercises) u[e.name] = (u[e.name] || 0) + 1; return u; };
@@ -61,18 +93,19 @@ function listaEjercicios(q, m) {
     .sort((a, b) => (u[b.name] || 0) - (u[a.name] || 0) || a.name.localeCompare(b.name));
 }
 // Capas del mapa muscular: vista (f = delante, b = detrás) y músculo
-const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', 'b_glutes', 'b_hamstrings', 'b_lats', 'b_lower-back', 'b_middle-back', 'b_neck', 'b_rear-delts', 'b_side-delts', 'b_traps', 'b_triceps', 'f_abdominals', 'f_abductors', 'f_adductors', 'f_biceps', 'f_chest', 'f_forearms', 'f_front-delts', 'f_neck', 'f_obliques', 'f_quadriceps', 'f_side-delts']);
+const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', 'b_glutes', 'b_hamstrings', 'b_lats', 'b_lower-back', 'b_middle-back', 'b_neck', 'b_obliques', 'b_rear-delts', 'b_side-delts', 'b_traps', 'b_triceps', 'f_abdominals', 'f_abductors', 'f_adductors', 'f_biceps', 'f_chest', 'f_forearms', 'f_front-delts', 'f_neck', 'f_obliques', 'f_quadriceps', 'f_side-delts']);
 const zonas = l => (l || []).flatMap(m => m === 'shoulders' ? ['front-delts', 'side-delts', 'rear-delts'] : [m.replaceAll(' ', '-')]);
 function figura(e, lado) {
   const p = zonas(e.p), s = zonas(e.s).filter(m => !p.includes(m));
   const capa = (v, m, c) => CAPAS.has(v + '_' + m) ? `<img class="${c}" src="m_${v}_${m}.webp" alt="" loading="lazy">` : '';
   const dibuja = v => `<span class="mapa" role="img" aria-label="${v === 'f' ? 'Vista frontal' : 'Vista posterior'}"><img src="base_${v}.webp" alt="" loading="lazy">${s.map(m => capa(v, m, 'sec')).join('')}${p.map(m => capa(v, m, '')).join('')}</span>`;
   if (lado !== 'mini') return `<div class="figs">${dibuja('f')}${dibuja('b')}</div>`;
-  if (e.pose) return `<span class="mini foto" style="background-image:url(p-${e.pose}.webp)"></span>`;
   const n = v => p.filter(m => CAPAS.has(v + '_' + m)).length;
-  return `<span class="mini">${dibuja(n('b') > n('f') ? 'b' : 'f')}</span>`;
+  // La miniatura amplía la zona trabajada para que se vea el color
+  const z = /quadriceps|hamstrings|adductors|abductors|calves/.test(e.p?.[0]) ? 'piernas' : e.p?.[0] === 'glutes' ? 'cadera' : 'torso';
+  return `<span class="mini ${z}">${dibuja(n('b') > n('f') ? 'b' : 'f')}</span>`;
 }
-const filaMini = n => { const e = catalogo().get(n); return e && (e.pose || e.p?.length) ? `<span data-ver>${figura(e, 'mini')}</span>` : ''; };
+const filaMini = n => { const e = catalogo().get(n); return e?.p?.length ? `<span data-ver>${figura(e, 'mini')}</span>` : ''; };
 const movimiento = e => e.pose ? `<div class="mov" title="Toca para ampliar">${['Inicio', 'Final'].map((t, k) => `<figure><span class="foto" role="img" aria-label="${t}" style="background-image:url(p-${e.pose}.webp);background-position:${k * 100}% 0"></span><figcaption>${t}</figcaption></figure>`).join('')}</div>` : '';
 function instrucciones(e) {
   if (e.es) return `<h3>Cómo se hace</h3><ol>${e.es.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
@@ -107,11 +140,13 @@ function detalleEjercicio(name) {
   const vid = url && /^https?:\/\//i.test(url) ? url : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' técnica correcta');
   d.innerHTML = `<div class="row"><h2 class="grow">${esc(name)}</h2><button id="bx">Cerrar</button></div>
   ${movimiento(e)}${figura(e)}<p class="mut"><span class="punto m1"></span>Músculo principal <span class="punto m2"></span>Secundario</p>
+  ${CAT.some(x => x.name === name && x.p?.length) ? '' : `<p><label>Músculo principal<br><select id="mu"><option value="">Sin asignar</option>${Object.entries(NOMBRES).map(([k, n]) => `<option value="${k}" ${e.p?.[0] === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>`}
   <div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(vid)}">Ver vídeo</a><button id="bv">Elegir mi vídeo</button></div>
   <p class="mut">${esc(e.muscle)} · ${ses.length} sesiones. El vídeo necesita conexión.</p>
   ${instrucciones(e)}
   <div id="g1"></div><div id="g2"></div>`;
   $('#bx').onclick = () => d.close();
+  if ($('#mu')) $('#mu').onchange = ev => { const m = ev.target.value; if (!m) return; const a = S.custom.find(x => x.name === name); fusionar('custom', [{ id: a?.id || uid('c'), name, muscle: NOMBRES[m], p: [m], s: [], upd: Date.now() }]); guardar(); detalleEjercicio(name); render(); };
   $('#bv').onclick = () => { const u = prompt('Pega el enlace del vídeo (vacío para quitarlo)', url || ''); if (u === null) return; if (u.trim()) S.videos[name] = u.trim(); else delete S.videos[name]; guardar(); detalleEjercicio(name); };
   const mov = d.querySelector('.mov'); if (mov) mov.onclick = () => mov.classList.toggle('grande');
   if (!d.open) d.showModal();
@@ -163,7 +198,7 @@ function grafica(el, titulo, datos, p = 'D', barras = false, dec = 1) {
 /* ---------- entreno en curso ---------- */
 function empezar(rutina) {
   if (S.active && !confirm('Ya hay un entreno en curso. ¿Descartarlo?')) return;
-  S.active = { id: uid('w'), routine: rutina?.id, title: rutina?.name || 'Entreno', start: Date.now(), notes: '', exercises: (rutina?.exercises || []).map(e => ({ name: e.name, notes: '', rest: e.rest, restNext: e.restNext, sets: e.sets.map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) })) };
+  S.active = { id: uid('w'), routine: rutina?.id, title: rutina?.name || 'Entreno', start: Date.now(), notes: '', exercises: (rutina?.exercises || []).map(e => ({ name: e.name, notes: '', rest: e.rest, restNext: e.restNext, sets: e.sets.map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, rest: s.rest, done: false })) })) };
   guardar(); ir('entrenar');
 }
 function terminar() {
@@ -173,33 +208,61 @@ function terminar() {
   S.workouts.push({ ...a, exercises: ex, end: Date.now(), upd: Date.now() });
   S.active = null; pararDescanso(); guardar(); render(); sincronizar(true);
 }
-let reloj;
-function descansar(segundos, texto) {
-  pararDescanso(); let fin = Date.now() + segundos * 1000; const el = $('#descanso');
-  if (!segundos) return;
-  el.hidden = false;
+let reloj, audio, tonos = [], despierto;
+const AVISOS = {
+  serie: { notas: [[880, 0, .15], [880, .25, .15]], vibra: [250, 120, 250] },
+  ejercicio: { notas: [[523, 0, .2], [659, .22, .2], [784, .44, .2], [1047, .66, .6]], vibra: [700, 150, 700, 150, 700] }
+};
+function activarAudio() {
+  const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+  audio ||= new C(); if (audio.state !== 'running') audio.resume();
+}
+// Se programa en el reloj de audio: suena a su hora aunque el navegador ralentice los temporizadores
+function programarSonido(tipo, en) {
+  cancelarSonido(); if (!audio) return;
+  tonos = AVISOS[tipo].notas.map(([f, t, dur]) => {
+    const o = audio.createOscillator(), g = audio.createGain(), ini = audio.currentTime + en + t;
+    o.type = tipo === 'serie' ? 'square' : 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, ini); g.gain.linearRampToValueAtTime(tipo === 'serie' ? .35 : .8, ini + .02); g.gain.setValueAtTime(tipo === 'serie' ? .35 : .8, ini + dur - .03); g.gain.linearRampToValueAtTime(0, ini + dur);
+    o.connect(g).connect(audio.destination); o.start(ini); o.stop(ini + dur); return o;
+  });
+}
+function cancelarSonido() { for (const o of tonos) { o.onended = null; try { o.stop(); o.disconnect(); } catch {} } tonos = []; }
+async function pantallaEncendida() { try { despierto = await navigator.wakeLock?.request('screen'); if ($('#descanso').hidden) soltarPantalla(); } catch {} }
+function soltarPantalla() { despierto?.release().catch(() => {}); despierto = null; }
+function probarAviso(tipo) { activarAudio(); programarSonido(tipo, .05); navigator.vibrate?.(AVISOS[tipo].vibra); }
+function descansar(segundos, texto, tipo) {
+  pararDescanso(); if (!segundos) return;
+  let fin = Date.now() + segundos * 1000; const el = $('#descanso');
+  activarAudio(); programarSonido(tipo, segundos);
+  el.hidden = false; pantallaEncendida();
   el.innerHTML = '<b></b><span class="row"><button id="mas">+15 s</button><button id="salta">Saltar</button></span>';
-  const tic = () => { const s = Math.ceil((fin - Date.now()) / 1000); if (s <= 0) { pararDescanso(); navigator.vibrate?.([300, 100, 300]); return; } el.querySelector('b').textContent = `${texto} ${reloj_(s)}`; };
-  el.querySelector('#mas').onclick = () => { fin += 15000; tic(); }; el.querySelector('#salta').onclick = pararDescanso;
-  tic(); reloj = setInterval(tic, 500);
+  const tic = () => { const s = Math.ceil((fin - Date.now()) / 1000); if (s <= 0) { terminarDescanso(); navigator.vibrate?.(AVISOS[tipo].vibra); return; } el.querySelector('b').textContent = `${texto} ${reloj_(s)}`; };
+  el.querySelector('#mas').onclick = () => { fin += 15000; programarSonido(tipo, (fin - Date.now()) / 1000); tic(); }; el.querySelector('#salta').onclick = pararDescanso;
+  tic(); reloj = setInterval(tic, 250);
 }
 const reloj_ = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-function pararDescanso() { clearInterval(reloj); $('#descanso').hidden = true; }
+function terminarDescanso() { clearInterval(reloj); $('#descanso').hidden = true; soltarPantalla(); }
+function pararDescanso() { cancelarSonido(); terminarDescanso(); }
 const dSerie = e => e.rest ?? S.perfil.descanso;
 const dCambio = e => e.restNext ?? S.perfil.descansoEj;
 // Los descansos ajustados durante el entreno se recuerdan en la rutina
 function recordarDescanso(e) {
   const r = S.routines.find(x => x.id === S.active?.routine), x = r?.exercises.find(x => x.name === e.name);
-  if (x) { x.rest = e.rest; x.restNext = e.restNext; r.upd = Date.now(); }
+  if (x) { x.restNext = e.restNext; x.sets.forEach((s, k) => s.rest = e.sets[k]?.rest ?? s.rest); r.upd = Date.now(); }
 }
+
+const CABECERA = '<div class="fila cab"><span>Serie</span><span>Reps</span><span>Peso (kg)</span><span>Descanso (s)</span><span></span></div>';
+// Tras la última serie manda el descanso de cambio de ejercicio, por eso no lleva uno propio
+const celdas = (e, s, j) => `<input inputmode="numeric" data-f="reps" aria-label="Repeticiones" value="${s.reps ?? ''}"><input inputmode="decimal" data-f="kg" aria-label="Peso" value="${s.kg ?? ''}">${j < e.sets.length - 1 ? `<input inputmode="numeric" data-f="rest" aria-label="Descanso" value="${s.rest ?? dSerie(e)}">` : '<span class="mut" title="Usa el descanso al cambiar de ejercicio">↓</span>'}`;
 
 function vistaActiva(v) {
   const a = S.active;
   v.innerHTML = `<div class="card"><input id="at" class="wide" value="${esc(a.title)}" aria-label="Nombre del entreno"><p class="mut">Empezado a las ${new Date(a.start).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</p></div>` +
     a.exercises.map((e, i) => { const prev = anterior(e.name); return `<div class="card" data-i="${i}"><div class="row">${filaMini(e.name)}<h2 class="grow" data-ej="${esc(e.name)}">${esc(e.name)}</h2><button data-a="quitar" aria-label="Quitar ejercicio">✕</button></div>
-    <div class="campos dos"><label>Descanso entre series (s)<input inputmode="numeric" data-r="rest" value="${dSerie(e)}"></label><label>Al cambiar de ejercicio (s)<input inputmode="numeric" data-r="restNext" value="${dCambio(e)}"></label></div>
-    <table class="sets"><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th>Hecha</th></tr>${e.sets.map((s, j) => `<tr data-j="${j}" class="${s.done ? 'done' : ''}"><td><button data-a="tipo" title="Tocar para marcar calentamiento">${s.type === 'warmup' ? 'C' : j + 1}</button></td><td class="mut">${prev[j] ? fmt(prev[j].kg, prev[j].kg % 1 ? 1 : 0) + ' × ' + prev[j].reps : '–'}</td><td><input inputmode="decimal" data-f="kg" value="${s.kg ?? ''}"></td><td><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}"></td><td><button data-a="ok" aria-label="Serie hecha">✓</button></td></tr>`).join('')}</table>
-    <div class="row"><button data-a="mas">+ Serie</button><button data-a="menos">− Serie</button></div></div>`; }).join('') +
+    ${CABECERA}${e.sets.map((s, j) => `<div class="fila ${s.done ? 'done' : ''}" data-j="${j}"><button data-a="tipo" title="Tocar para marcar calentamiento">${s.type === 'warmup' ? 'C' : j + 1}<small>${prev[j] ? prev[j].reps + '×' + fmt(prev[j].kg, prev[j].kg % 1 ? 1 : 0) : ''}</small></button>${celdas(e, s, j)}<button data-a="ok" aria-label="Serie hecha">✓</button></div>`).join('')}
+    <div class="row pie"><button data-a="mas" class="grow">+ Serie</button><button data-a="menos">− Serie</button></div>
+    <label class="cambio">Descanso al cambiar de ejercicio (s)<input inputmode="numeric" data-r="restNext" value="${dCambio(e)}"></label></div>`; }).join('') +
     `<button class="wide" id="add">Añadir ejercicio</button><button class="wide pri" id="fin">Terminar entreno</button><button class="wide" id="no">Descartar</button>`;
   $('#at').oninput = ev => { a.title = ev.target.value; guardar(); };
   $('#add').onclick = () => elegirEjercicio(n => { const p = anterior(n); a.exercises.push({ name: n, notes: '', sets: (p.length ? p : [{ kg: 0, reps: 10 }]).map(s => ({ type: s.type || 'normal', kg: s.kg, reps: s.reps, done: false })) }); guardar(); render(); });
@@ -207,16 +270,16 @@ function vistaActiva(v) {
   $('#no').onclick = () => { if (confirm('¿Descartar este entreno?')) { S.active = null; pararDescanso(); guardar(); render(); } };
   v.querySelectorAll('.card[data-i]').forEach(c => {
     const e = a.exercises[c.dataset.i];
-    c.oninput = ev => { const d = ev.target.dataset.r; if (d) { e[d] = num(ev.target.value); recordarDescanso(e); guardar(); return; } const tr = ev.target.closest('tr'); e.sets[tr.dataset.j][ev.target.dataset.f] = num(ev.target.value); guardar(); };
+    c.oninput = ev => { const d = ev.target.dataset.r, f = ev.target.dataset.f; if (d) e[d] = num(ev.target.value); else e.sets[ev.target.closest('[data-j]').dataset.j][f] = num(ev.target.value); if (d || f === 'rest') recordarDescanso(e); guardar(); };
     c.onclick = ev => {
       const b = ev.target.closest('[data-a]'); if (!b) { const h = ev.target.closest('h2, [data-ver]'); if (h) detalleEjercicio(e.name); return; }
-      const s = e.sets[b.closest('tr')?.dataset.j];
+      const s = e.sets[b.closest('[data-j]')?.dataset.j];
       if (b.dataset.a === 'ok') { s.done = !s.done; if (!s.done) pararDescanso();
-        else if (e.sets.some(x => !x.done)) descansar(dSerie(e), 'Descanso entre series');
-        else if (a.exercises.some(x => x.sets.some(y => !y.done))) descansar(dCambio(e), 'Cambio de ejercicio');
+        else if (e.sets.some(x => !x.done)) descansar(s.rest ?? dSerie(e), 'Descanso entre series', 'serie');
+        else if (a.exercises.some(x => x.sets.some(y => !y.done))) descansar(dCambio(e), 'Cambio de ejercicio', 'ejercicio');
         else pararDescanso(); }
       if (b.dataset.a === 'tipo') s.type = s.type === 'warmup' ? 'normal' : 'warmup';
-      if (b.dataset.a === 'mas') { const u = e.sets.at(-1); e.sets.push({ type: 'normal', kg: u?.kg || 0, reps: u?.reps || 10, done: false }); }
+      if (b.dataset.a === 'mas') { const u = e.sets.at(-1); e.sets.push({ type: 'normal', kg: u?.kg || 0, reps: u?.reps || 10, rest: u?.rest, done: false }); }
       if (b.dataset.a === 'menos') e.sets.pop();
       if (b.dataset.a === 'quitar') { if (!confirm('¿Quitar ' + e.name + '?')) return; a.exercises.splice(c.dataset.i, 1); }
       guardar(); const y = scrollY; render(); scrollTo(0, y);
@@ -229,14 +292,22 @@ function editarRutina(r) {
   const pinta = () => {
     d.innerHTML = `<div class="row"><input id="rn" class="grow" value="${esc(c.name)}" aria-label="Nombre"><button id="bx">Cerrar</button></div>
     ${c.exercises.map((e, i) => `<div class="ej" data-i="${i}"><div class="row"><b class="grow">${esc(e.name)}</b><button data-a="up" aria-label="Subir">↑</button><button data-a="rm" aria-label="Quitar">✕</button></div>
-    <div class="campos"><label>Series<input inputmode="numeric" data-f="n" value="${e.sets.length}"></label><label>Reps<input inputmode="numeric" data-f="reps" value="${e.sets[0]?.reps ?? 10}"></label><label>Peso (kg)<input inputmode="decimal" data-f="kg" value="${e.sets[0]?.kg ?? 0}"></label></div>
-    <div class="campos dos"><label>Descanso entre series (s)<input inputmode="numeric" data-f="rest" value="${dSerie(e)}"></label><label>Al cambiar de ejercicio (s)<input inputmode="numeric" data-f="restNext" value="${dCambio(e)}"></label></div></div>`).join('')}
+    ${CABECERA}${e.sets.map((s, j) => `<div class="fila" data-j="${j}"><span>${j + 1}</span>${celdas(e, s, j)}<button data-a="fuera" aria-label="Quitar serie">−</button></div>`).join('')}
+    <button class="wide" data-a="mas">+ Serie</button>
+    <label class="cambio">Descanso al cambiar de ejercicio (s)<input inputmode="numeric" data-f="restNext" value="${dCambio(e)}"></label></div>`).join('')}
     <button class="wide" id="ra">Añadir ejercicio</button><button class="wide pri" id="rg">Guardar</button>${r ? '<button class="wide" id="rb">Borrar rutina</button>' : ''}`;
     $('#bx').onclick = () => d.close(); $('#rn').oninput = ev => c.name = ev.target.value;
     d.querySelectorAll('.ej').forEach(it => {
       const e = c.exercises[it.dataset.i];
-      it.onchange = ev => { const f = ev.target.dataset.f, val = num(ev.target.value); if (f === 'rest' || f === 'restNext') e[f] = val; else if (f === 'n') { const base = e.sets[0] || { kg: 0, reps: 10 }; e.sets = Array.from({ length: Math.min(20, Math.max(1, val)) }, (_, k) => e.sets[k] || { ...base }); } else if (f) e.sets.forEach(s => s[f] = val); };
-      it.onclick = ev => { const a = ev.target.dataset.a, i = +it.dataset.i; if (a === 'rm') { c.exercises.splice(i, 1); pinta(); } if (a === 'up' && i) { [c.exercises[i - 1], c.exercises[i]] = [c.exercises[i], c.exercises[i - 1]]; pinta(); } };
+      it.onchange = ev => { const f = ev.target.dataset.f; if (!f) return; const val = num(ev.target.value); if (f === 'restNext') e[f] = val; else e.sets[ev.target.closest('[data-j]').dataset.j][f] = val; };
+      it.onclick = ev => {
+        const a = ev.target.dataset.a, i = +it.dataset.i; if (!a) return;
+        if (a === 'rm') c.exercises.splice(i, 1);
+        if (a === 'up' && i) [c.exercises[i - 1], c.exercises[i]] = [c.exercises[i], c.exercises[i - 1]];
+        if (a === 'mas') e.sets.push({ ...(e.sets.at(-1) || { type: 'normal', kg: 0, reps: 10 }) });
+        if (a === 'fuera' && e.sets.length > 1) e.sets.splice(ev.target.closest('[data-j]').dataset.j, 1);
+        const y = d.scrollTop; pinta(); d.scrollTop = y;
+      };
     });
     $('#ra').onclick = () => { d.close(); elegirEjercicio(n => { c.exercises.push({ name: n, sets: [1, 2, 3, 4].map(() => ({ type: 'normal', kg: anterior(n)[0]?.kg || 0, reps: anterior(n)[0]?.reps || 10 })) }); pinta(); d.showModal(); }); };
     $('#rg').onclick = () => { c.upd = Date.now(); delete S.deleted[c.id]; fusionar('routines', [c]); guardar(); d.close(); render(); };
@@ -268,13 +339,14 @@ const VISTAS = {
     if (S.active) return vistaActiva(v);
     v.innerHTML = `<button class="pri wide" id="vacio">Empezar entreno vacío</button>
     <div class="card" style="margin-top:12px"><h2>Rutinas</h2>${[...S.routines].sort((a, b) => a.name.localeCompare(b.name)).map(r => `<div class="item" data-r="${esc(r.id)}"><div><b>${esc(r.name)}</b><div class="mut">${r.exercises.map(e => esc(e.name)).join(', ')}</div></div><button data-a="ed">Editar</button><button class="pri" data-a="go">Empezar</button></div>`).join('')}<button class="wide" id="nr">Nueva rutina</button></div>
-    <div class="card"><h2>Descansos por defecto</h2><div class="campos dos"><label>Entre series (s)<input inputmode="numeric" data-d="descanso" value="${S.perfil.descanso}"></label><label>Entre ejercicios (s)<input inputmode="numeric" data-d="descansoEj" value="${S.perfil.descansoEj}"></label></div><p class="mut">Cada ejercicio puede tener los suyos desde la rutina o durante el entreno.</p></div>
+    <div class="card"><h2>Descansos por defecto</h2><div class="campos dos"><label>Entre series (s)<input inputmode="numeric" data-d="descanso" value="${S.perfil.descanso}"></label><label>Entre ejercicios (s)<input inputmode="numeric" data-d="descansoEj" value="${S.perfil.descansoEj}"></label></div><p class="mut">Cada serie y cada ejercicio puede tener los suyos desde la rutina o durante el entreno.</p><div class="row"><button data-son="serie" class="grow">🔔 Aviso entre series</button><button data-son="ejercicio" class="grow">🔔 Aviso entre ejercicios</button></div></div>
     <div class="card"><h2>Actualizar desde Hevy</h2><label class="btn wide">Importar CSV de Hevy<input type="file" accept=".csv,text/csv" id="hv" hidden></label></div>
     ${chips(PERIODOS, periodo, 'p')}${chips({ vol: 'Volumen', series: 'Series', ses: 'Entrenos' }, metEntreno, 'e')}<div id="ge"></div>
     <div class="card"><h2>Historial</h2>${ordenados().slice(0, 40).map(itemEntreno).join('')}</div>`;
     const f = { vol: volumen, series: nSeries, ses: () => 1 }[metEntreno];
     grafica($('#ge'), { vol: 'Volumen total (kg)', series: 'Series efectivas', ses: 'Entrenos' }[metEntreno], agrupar(S.workouts.map(w => ({ t: w.start, v: f(w) })), periodo, true), periodo, true, 0);
     $('#vacio').onclick = () => empezar();
+    v.querySelectorAll('[data-son]').forEach(b => b.onclick = () => probarAviso(b.dataset.son));
     $('#hv').onchange = ev => importar('hevy', ev.target.files[0]);
     v.querySelectorAll('[data-d]').forEach(i => i.onchange = () => { S.perfil[i.dataset.d] = num(i.value); guardar(); }); $('#nr').onclick = () => editarRutina();
     v.querySelectorAll('.item[data-r]').forEach(el => el.onclick = ev => { const r = S.routines.find(x => x.id === el.dataset.r); if (ev.target.dataset.a === 'go') empezar(r); else editarRutina(r); });
@@ -297,7 +369,7 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 3</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 4</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
     <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>

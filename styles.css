@@ -33,8 +33,9 @@ nav button.on{color:var(--acc);font-weight:700}
 #descanso[hidden]{display:none}#descanso button{color:#fff;background:transparent;border-color:#fff6;padding:4px 10px}
 dialog{width:min(640px,94vw);max-height:88vh;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px}
 dialog::backdrop{background:#0008}
-.mapa{position:relative;display:block;aspect-ratio:240/460}.mapa img{position:absolute;inset:0;width:100%;height:100%}.mapa img.sec{opacity:.5}
-.mini{width:64px;height:64px;flex:none;border-radius:10px;background-color:#e8ecf2;display:flex;justify-content:center;overflow:hidden}.mini .mapa{height:100%}
+.mapa{position:relative;display:block;aspect-ratio:300/575}.mapa img{position:absolute;inset:0;width:100%;height:100%;max-width:none}.mapa img.sec{opacity:.5}
+.mini{width:72px;height:72px;flex:none;border-radius:10px;background:#e8ecf2;position:relative;overflow:hidden;display:block}
+.mini .mapa{position:absolute;width:124%;left:-12%;top:-19%}.mini.cadera .mapa{top:-86%}.mini.piernas .mapa{width:109%;left:-4.5%;top:-100%}
 .foto{display:block;background-repeat:no-repeat;background-size:200% 100%;background-position:100% 0;background-color:#e8ecf2}
 .figs{display:flex;justify-content:center;gap:12px;background:#e8ecf2;border-radius:12px;padding:8px;margin-top:8px}.figs .mapa{width:42%;max-width:160px}
 .mov{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;cursor:zoom-in}.mov.grande{grid-template-columns:1fr;cursor:zoom-out}.mov figure{margin:0}.mov .foto{aspect-ratio:1;border-radius:12px}.mov figcaption{text-align:center;font-size:13px;color:var(--mut);margin-top:2px}
@@ -44,3 +45,12 @@ h3{font-size:15px;margin:14px 0 4px}ol{padding-left:20px;margin:4px 0 12px}
 .campos label{display:flex;flex-direction:column;justify-content:flex-end;font-size:12px;color:var(--mut)}.campos input{width:100%;text-align:center;color:var(--ink);font-size:16px}
 .ej{padding:12px 0;border-top:1px solid var(--line)}
 #descanso .row{flex-wrap:nowrap;white-space:nowrap}
+
+.fila{display:grid;grid-template-columns:44px repeat(3,minmax(0,1fr)) 40px;gap:6px;align-items:center;text-align:center;padding:3px 0;border-radius:10px}
+.fila.cab{font-size:11px;color:var(--mut);padding:8px 0 2px;align-items:end}
+.fila input{width:100%;padding:9px 2px;text-align:center}.fila button{padding:5px 0;width:100%;min-height:42px;line-height:1.1}
+.fila small{display:block;font-size:10px;color:var(--mut);white-space:nowrap}
+.fila.done{background:var(--ok)}
+.pie{margin-top:6px}
+.cambio{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}
+.cambio input{width:84px;flex:none;text-align:center;color:var(--ink);font-size:16px}
