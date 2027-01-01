@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que funcione sin conexión
-const V='progreso-7536a066',FILES=["./", "index.html", "styles.css", "calc.js", "import.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "exercises.json", "media.json", "media-1.bin", "media-2.bin"];
+const V='progreso-5fa08465',FILES=["./", "index.html", "styles.css", "calc.js", "import.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "exercises.json", "media.json", "media-1.bin", "media-2.bin"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x!=='compartido').map(x=>caches.delete(x)))).then(()=>clients.claim())));
 // Las imágenes viajan juntas en unos pocos paquetes (media-N.bin); aquí se sacan una a una
