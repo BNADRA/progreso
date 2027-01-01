@@ -47,7 +47,7 @@ function rutinasDesdeHistorial() {
 }
 
 /* ---------- ejercicios ---------- */
-const NOMBRES = { abdominals: 'abdominales', hamstrings: 'isquiotibiales', adductors: 'aductores', quadriceps: 'cuádriceps', biceps: 'bíceps', shoulders: 'hombros', chest: 'pecho', 'middle back': 'espalda media', calves: 'gemelos', glutes: 'glúteos', 'lower back': 'lumbar', lats: 'dorsales', triceps: 'tríceps', traps: 'trapecio', forearms: 'antebrazos', neck: 'cuello', abductors: 'abductores' };
+const NOMBRES = { abdominals: 'abdominales', hamstrings: 'isquiotibiales', adductors: 'aductores', quadriceps: 'cuádriceps', biceps: 'bíceps', shoulders: 'hombros', chest: 'pecho', 'middle back': 'espalda media', calves: 'gemelos', glutes: 'glúteos', 'lower back': 'lumbar', lats: 'dorsales', triceps: 'tríceps', traps: 'trapecio', forearms: 'antebrazos', neck: 'cuello', abductors: 'abductores', obliques: 'oblicuos' };
 // Por el nombre (inglés de Hevy o español). El orden importa: lo específico va antes.
 const REGLAS = [
   [/skull|french|franc[eé]s|rompecr[aá]neos/, ['triceps'], ['forearms']],
@@ -97,8 +97,8 @@ const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', '
 const zonas = l => (l || []).flatMap(m => m === 'shoulders' ? ['front-delts', 'side-delts', 'rear-delts'] : [m.replaceAll(' ', '-')]);
 function figura(e, lado) {
   const p = zonas(e.p), s = zonas(e.s).filter(m => !p.includes(m));
-  const capa = (v, m, c) => CAPAS.has(v + '_' + m) ? `<img class="${c}" src="m_${v}_${m}.webp" alt="" loading="lazy">` : '';
-  const dibuja = v => `<span class="mapa" role="img" aria-label="${v === 'f' ? 'Vista frontal' : 'Vista posterior'}"><img src="base_${v}.webp" alt="" loading="lazy">${s.map(m => capa(v, m, 'sec')).join('')}${p.map(m => capa(v, m, '')).join('')}</span>`;
+  const capa = (v, m, c) => CAPAS.has(v + '_' + m) ? `<img class="${c}" src="m/m_${v}_${m}.webp" alt="" loading="lazy">` : '';
+  const dibuja = v => `<span class="mapa" role="img" aria-label="${v === 'f' ? 'Vista frontal' : 'Vista posterior'}"><img src="m/base_${v}.webp" alt="" loading="lazy">${s.map(m => capa(v, m, 'sec')).join('')}${p.map(m => capa(v, m, '')).join('')}</span>`;
   if (lado !== 'mini') return `<div class="figs">${dibuja('f')}${dibuja('b')}</div>`;
   const n = v => p.filter(m => CAPAS.has(v + '_' + m)).length;
   // La miniatura amplía la zona trabajada para que se vea el color
@@ -106,7 +106,7 @@ function figura(e, lado) {
   return `<span class="mini ${z}">${dibuja(n('b') > n('f') ? 'b' : 'f')}</span>`;
 }
 const filaMini = n => { const e = catalogo().get(n); return e?.p?.length ? `<span data-ver>${figura(e, 'mini')}</span>` : ''; };
-const movimiento = e => e.pose ? `<div class="mov" title="Toca para ampliar">${['Inicio', 'Final'].map((t, k) => `<figure><span class="foto" role="img" aria-label="${t}" style="background-image:url(p-${e.pose}.webp);background-position:${k * 100}% 0"></span><figcaption>${t}</figcaption></figure>`).join('')}</div>` : '';
+const movimiento = e => e.pose ? `<img class="anim" src="m/a-${e.pose}.webp" alt="Movimiento de ${esc(e.name)}" width="420" height="420"><div class="mov" title="Toca para ampliar">${['Inicio', 'Final'].map((t, k) => `<figure><span class="foto" role="img" aria-label="${t}" style="background-image:url(m/p-${e.pose}.webp);background-position:${k * 100}% 0"></span><figcaption>${t}</figcaption></figure>`).join('')}</div>` : '';
 function instrucciones(e) {
   if (e.es) return `<h3>Cómo se hace</h3><ol>${e.es.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
   if (!e.steps?.length) return '';
@@ -353,7 +353,7 @@ const VISTAS = {
   },
   ejercicios(v) {
     v.innerHTML = `<div class="row"><input id="q" class="grow" placeholder="Buscar ejercicio" value="${esc(filtro.q)}">${selectorMusculo('m', filtro.m)}</div><div class="card" style="margin-top:10px" id="le"></div>`;
-    const u = usos(), pinta = () => $('#le').innerHTML = listaEjercicios(filtro.q, filtro.m).slice(0, 80).map(e => filaEj(e, u[e.name] ? ` · ${u[e.name]} sesiones` : '')).join('') || '<p class="mut">Sin resultados.</p>';
+    const u = usos(), pinta = () => $('#le').innerHTML = listaEjercicios(filtro.q, filtro.m).slice(0, 250).map(e => filaEj(e, u[e.name] ? ` · ${u[e.name]} sesiones` : '')).join('') || '<p class="mut">Sin resultados.</p>';
     pinta(); $('#q').oninput = ev => { filtro.q = ev.target.value; pinta(); }; $('#m').onchange = ev => { filtro.m = ev.target.value; pinta(); };
     $('#le').onclick = ev => { const x = ev.target.closest('[data-ej]'); if (x) detalleEjercicio(x.dataset.ej); };
   },
@@ -369,7 +369,7 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 4</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 5</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
     <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
@@ -461,7 +461,7 @@ document.addEventListener('click', ev => {
     if (r) { const txt = await r.text(); await c.delete('archivo'); const head = txt.slice(0, 500); await importar(head.includes('exercise_title') ? 'hevy' : head.includes('WEIGHT') ? 'scale' : 'json', new File([txt], 'compartido')); }
   }
   navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator) { if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => render(), { once: true }); navigator.serviceWorker.register('sw.js'); }
   sincronizar(true);
   addEventListener('online', () => sincronizar(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(true); });

@@ -54,3 +54,4 @@ h3{font-size:15px;margin:14px 0 4px}ol{padding-left:20px;margin:4px 0 12px}
 .pie{margin-top:6px}
 .cambio{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}
 .cambio input{width:84px;flex:none;text-align:center;color:var(--ink);font-size:16px}
+.anim{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:12px;background:#e8ecf2;margin-top:10px}
