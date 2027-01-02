@@ -51,7 +51,7 @@ const NOMBRES = { abdominals: 'abdominales', hamstrings: 'isquiotibiales', adduc
 // Por el nombre (inglés de Hevy o español). El orden importa: lo específico va antes.
 const REGLAS = [
   [/almeja|clam/, ['abductors', 'glutes']],
-  [/(vuelo|apertura|elevaci[oó]n).*(invertid|posterior)|invert.*fly|pajaro/, ['shoulders'], ['middle back']],
+  [/(vuelo|apertura|elevaci[oó]n).*(invertid|invers|posterior)|invert.*fly|pajaro/, ['shoulders'], ['middle back']],
   [/skull|french|franc[eé]s|rompecr[aá]neos/, ['triceps'], ['forearms']],
   [/leg curl|curl femoral|nordic/, ['hamstrings']],
   [/wrist|mu[ñn]eca/, ['forearms']],
@@ -104,7 +104,7 @@ const PISTAS = [
   [/aduc|adduc|aproximador/, 'Hip Adduction (Machine)', { polea: 'Cable Hip Adduction' }],
   [/abduc|separacion de cadera/, 'Hip Abduction (Machine)', { polea: 'Cable Hip Abduction' }],
   [/step ?up|\bstep\b|subida|al cajon/, 'Step Up', { mancuerna: 'Dumbbell Step Up' }],
-  [/(vuelo|apertura|pajaro|elevacion|fly).*(invertid|posterior|trasero)|invert.*(fly|vuelo)|reverse (pec|fly)|rear delt|deltoides? posterior|pajaro/, 'Rear Delt Reverse Fly (Dumbbell)', { maquina: 'Rear Delt Reverse Fly (Machine)', polea: 'Rear Delt Reverse Fly (Machine)' }],
+  [/(vuelo|apertura|pajaro|elevacion|fly).*(invertid|invers|posterior|trasero)|invert.*(fly|vuelo)|reverse (pec|fly)|rear delt|deltoides? posterior|pajaro/, 'Rear Delt Reverse Fly (Dumbbell)', { maquina: 'Rear Delt Reverse Fly (Machine)', polea: 'Rear Delt Reverse Fly (Machine)' }],
   [/face ?pull|a la cara/, 'Face Pull (Cable)'],
   [/frances|rompecraneo|skull/, 'Skullcrusher (Dumbbell)', { barra: 'Skullcrusher (Barbell)', barraz: 'Skullcrusher (EZ Bar)' }],
   [/patada.*(tricep)|kickback.*tricep|tricep.*kickback/, 'Triceps Kickback (Dumbbell)'],
@@ -179,7 +179,7 @@ function listaEjercicios(q, m) {
     .sort((a, b) => (u[b.name] || 0) - (u[a.name] || 0) || nombreEs(a.name).localeCompare(nombreEs(b.name), 'es'));
 }
 // Capas del mapa muscular: vista (f = delante, b = detrás) y músculo
-const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', 'b_glutes', 'b_hamstrings', 'b_lats', 'b_lower-back', 'b_middle-back', 'b_neck', 'b_obliques', 'b_rear-delts', 'b_side-delts', 'b_traps', 'b_triceps', 'f_abdominals', 'f_abductors', 'f_adductors', 'f_biceps', 'f_chest', 'f_forearms', 'f_front-delts', 'f_neck', 'f_obliques', 'f_quadriceps', 'f_side-delts']);
+const CAPAS = new Set(['b_abductors', 'b_adductors', 'b_calves', 'b_forearms', 'b_glutes', 'b_hamstrings', 'b_lats', 'b_lower-back', 'b_middle-back', 'b_neck', 'b_obliques', 'b_quadriceps', 'b_rear-delts', 'b_side-delts', 'b_traps', 'b_triceps', 'f_abdominals', 'f_abductors', 'f_adductors', 'f_biceps', 'f_calves', 'f_chest', 'f_forearms', 'f_front-delts', 'f_hamstrings', 'f_lats', 'f_neck', 'f_obliques', 'f_quadriceps', 'f_side-delts', 'f_traps', 'f_triceps']);
 const zonas = l => (l || []).flatMap(m => m === 'shoulders' ? ['front-delts', 'side-delts', 'rear-delts'] : [m.replaceAll(' ', '-')]);
 function figura(e, lado) {
   const p = zonas(e.p), s = zonas(e.s).filter(m => !p.includes(m));
@@ -189,7 +189,8 @@ function figura(e, lado) {
   const n = v => p.filter(m => CAPAS.has(v + '_' + m)).length;
   // La miniatura amplía la zona trabajada para que se vea el color
   const z = /quadriceps|hamstrings|adductors|abductors|calves/.test(e.p?.[0]) ? 'piernas' : e.p?.[0] === 'glutes' ? 'cadera' : 'torso';
-  return `<span class="mini ${z}">${dibuja(n('b') > n('f') ? 'b' : 'f')}</span>`;
+  const atras = /triceps|glutes|hamstrings|lats|middle|lower|traps|calves/.test(e.p?.[0]) || n('b') > n('f');
+  return `<span class="mini ${z}">${dibuja(atras ? 'b' : 'f')}</span>`;
 }
 const filaMini = n => { const e = catalogo().get(n); return e?.p?.length ? `<span data-ver>${figura(e, 'mini')}</span>` : ''; };
 const movimiento = e => e.pose ? `<img class="anim" src="m/a-${e.pose}.webp" alt="Movimiento de ${esc(nombreEs(e.name))}" width="420" height="420"><div class="mov" title="Toca para ampliar">${['Inicio', 'Final'].map((t, k) => `<figure><span class="foto" role="img" aria-label="${t}" style="background-image:url(m/p-${e.pose}.webp);background-position:${k * 100}% 0"></span><figcaption>${t}</figcaption></figure>`).join('')}</div>` : '';
@@ -452,7 +453,7 @@ const VISTAS = {
   },
   ajustes(v) {
     const p = S.perfil, o = (val, txt) => `<option value="${val}" ${p.metodo === val ? 'selected' : ''}>${txt}</option>`;
-    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 8 · Catálogo: ${CAT.length} ejercicios (${CAT.filter(e => e.pose).length} animados) · Animaciones descargadas: ${Object.keys(ANIM).filter(k => k.startsWith('a-')).length}</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
+    v.innerHTML = `<div class="card"><h2>Perfil</h2><p class="mut">Versión 9 · Catálogo: ${CAT.length} ejercicios (${CAT.filter(e => e.pose).length} animados) · Animaciones descargadas: ${Object.keys(ANIM).filter(k => k.startsWith('a-')).length}</p><div class="row"><label class="grow">Altura (cm)<br><input data-k="altura" inputmode="numeric" value="${p.altura}" style="width:100%"></label><label class="grow">Edad<br><input data-k="edad" inputmode="numeric" value="${p.edad}" style="width:100%"></label><label class="grow">Sexo<br><select data-k="sexo"><option ${p.sexo === 'H' ? 'selected' : ''}>H</option><option ${p.sexo === 'M' ? 'selected' : ''}>M</option></select></label></div>
     <p><label>Cálculo de composición<br><select data-k="metodo" style="width:100%">${o('xiaomi', 'Xiaomi (dos impedancias)')}${o('factor', 'openScale × factor')}${o('raw', 'openScale sin corregir')}</select></label></p>
     <div class="row"><label class="grow">Factor<br><input data-k="factor" inputmode="decimal" value="${p.factor}" style="width:100%"></label></div></div>
     <div class="card"><h2>Importar</h2><p class="mut">Puedes repetir la importación: no duplica.</p>
